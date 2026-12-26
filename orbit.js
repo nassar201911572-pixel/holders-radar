@@ -14,6 +14,22 @@ const holderName=owner=>preview&&owner==='Orbit 3'?'BIG money':holderLabel(owner
 const translations=[...document.querySelectorAll('[data-en]')].map(el=>[el,el.textContent,el.dataset.en]);
 const buyers=new Map();
 const exitTimes=new Map();
+let chosenBuyer='';
+function buyerDetails(){
+ const purchase=buyers.get(chosenBuyer)?.trade;
+ const output=$('buyerDetail');
+ output.replaceChildren();
+ if(!purchase)return;
+ const parts=[holderName(purchase.wallet),t('آخر شراء مرصود','Last observed buy')];
+ if(purchase.cash!=null&&purchase.unit)parts.push(t('صافي المدفوع','Net spent')+' '+num(Math.abs(purchase.cash),8)+' '+purchase.unit);
+ else if(purchase.usd!=null)parts.push('$'+num(purchase.usd,2));
+ if(purchase.qty!=null)parts.push(num(Math.abs(purchase.qty),6)+' '+t('وحدة','tokens'));
+ parts.push(new Date(purchase.time).toLocaleTimeString(english?'en-GB':'ar',{timeZone:'Asia/Jerusalem'}));
+ output.append(document.createTextNode(parts.join(' · ')));
+ if(/^[1-9A-HJ-NP-Za-km-z]{70,90}$/.test(purchase.sig||'')){
+  const a=document.createElement('a');a.href='https://solscan.io/tx/'+purchase.sig;a.target='_blank';a.rel='noreferrer';a.textContent='Solscan ↗';output.append(a);
+ }
+}
 function showBuyer(trade){
  if(trade.side!=='buy'||!trade.wallet)return;
  const id=trade.wallet, time=new Date(trade.time).getTime();
@@ -21,11 +37,11 @@ function showBuyer(trade){
  let entry=buyers.get(id);
  if(entry&&time<=entry.time)return;
  if(!entry){
-  const bubble=document.createElement('span');
+  const bubble=document.createElement('button');bubble.type='button';bubble.onclick=()=>{chosenBuyer=id;buyerDetails();};
   bubble.className='buyerBubble';bubble.dir='ltr';bubble.textContent=holderName(id);
   entry={bubble};buyers.set(id,entry);
  }
- entry.time=time;
+ entry.time=time;entry.trade=trade;
  $('buyerList').prepend(entry.bubble);
  $('buyers').hidden=false;
 }
@@ -38,10 +54,11 @@ function removeBuyer(owner,time){
 function clearBuyers(){
  buyers.clear();exitTimes.clear();$('buyerList').replaceChildren();$('buyers').hidden=true;
 }
+const demoStart=Date.now();
 function simulate(){
  const entries=[...amounts]; if(step%2){entries[0]-=3;entries.push(3);}
- if(step%2)showBuyer({side:'buy',wallet:'Orbit 14',time:Date.now()});else removeBuyer('Orbit 14',Date.now());
- showBuyer({side:'buy',wallet:'Orbit 3',time:1});
+ if(step%2)showBuyer({side:'buy',wallet:'Orbit 14',usd:1446,time:Date.now()});else removeBuyer('Orbit 14',Date.now());
+ showBuyer({side:'buy',wallet:'Orbit 3',cash:-690,qty:15000,unit:'USD',time:demoStart});
  snapshot={complete:true,holders:entries.length,marketCap:48200,bubbles:entries.map((pct,i)=>({owner:'Orbit '+(i+1),pct}))};
  data={wallet:'Orbit 3',balance:15000,market:{symbol:'ORBIT',trades:[{wallet:'Orbit 14',side:step%2?'buy':'sell',usd:1446,time:Date.now()}]},pnl:{value:32.5,unit:'USD'},fills:[{side:'buy',qty:15000,cash:-690,unit:'USD'}],at:Date.now()};
 }
@@ -109,6 +126,7 @@ function plot(){
  $('detail').textContent=focus?holderName(focus.owner)+' · '+num(focus.pct,4)+'%':t('بيانات الملكية غير متاحة','Ownership data unavailable');
 }
 function render(){
+ buyerDetails();
  document.documentElement.lang=english?'en':'ar';document.documentElement.dir=english?'ltr':'rtl';
  translations.forEach(([el,ar,en])=>el.textContent=english?en:ar);
  $('lang').textContent=t('English','عربي');$('mode').textContent=preview?t('محاكاة · بيانات افتراضية','Simulation · fictional data'):t('صفقة خاصة','Private position');
@@ -163,6 +181,28 @@ async function refresh(){
  if(!r.ok)throw Error();data=await r.json();connectStream(data.mint);for(const trade of [...(data.market?.trades||[])].reverse())showBuyer(trade);stale=false;void map(data.mint);
  }catch{stale=true;}render();setTimeout(refresh,15000);
 }
+function coinAddress(input){
+ let value=input.trim();
+ if(!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(value)){
+  try{
+   const url=new URL(value.includes('://')?value:'https://'+value);
+   if(!['pump.fun','www.pump.fun'].includes(url.hostname)||url.protocol!=='https:'||url.username||url.password||url.port)return null;
+   value=url.pathname.match(/^\/coin\/([1-9A-HJ-NP-Za-km-z]{32,44})\/?$/)?.[1];
+  }catch{return null;}
+ }
+ if(!value)return null;
+ const alphabet='123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+ let n=0n;for(const c of value)n=n*58n+BigInt(alphabet.indexOf(c));
+ const size=value.match(/^1*/)[0].length+(n?Math.ceil(n.toString(16).length/2):0);
+ return size===32?value:null;
+}
+$('openCoin').hidden=!(preview||publicView);
+$('openCoin').onsubmit=e=>{
+ e.preventDefault();
+ const mint=coinAddress($('coin').value);
+ if(!mint){$('inputError').textContent=t('أدخل عنوان العملة أو رابطها من Pump.fun.','Enter a mint address or its Pump.fun coin link.');return;}
+ location.assign('/?'+new URLSearchParams({mint}));
+};
 $('lang').onclick=()=>{english=!english;localStorage.setItem('orbit-language',english?'en':'ar');render()};
 $('pause').onclick=()=>{paused=!paused;render()};$('mine').onclick=()=>{own=true;render()};$('flow').onclick=()=>{own=false;render()};
 new ResizeObserver(plot).observe($('sky'));if(preview)setInterval(()=>{if(!paused){step++;simulate();render();}},9000);

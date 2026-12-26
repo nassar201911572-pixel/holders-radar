@@ -3,3 +3,4 @@
 #buyers{padding:10px 14px;background:#0c1821;border-bottom:1px solid #283846}
 #buyerList{display:flex;gap:8px;overflow-x:auto;padding:5px 2px 8px}
 .buyerBubble{flex:0 0 64px;height:64px;display:grid;place-items:center;border-radius:50%;font:bold 10px system-ui;color:white;border:1px solid #69c7b8;background:radial-gradient(circle at 30% 20%,#b0e2ce 0%,#377e80 24%,#153c52 65%,#101927);box-shadow:inset -3px -4px 9px #0005}
+#openCoin{padding:16px;border:1px solid #304454;background:#101b25;border-radius:16px;margin-bottom:16px}#openCoin label{font-weight:650}.entry{display:flex;gap:8px;margin-top:8px}.entry input{background:#080f18;border:1px solid #3e5263;color:#eef5fa;font:16px system-ui;padding:10px;border-radius:8px;min-width:0;flex:1}.entry button{background:#99ecd3;color:#102c26;font-weight:650}#inputError{color:#ffb6a7}#buyerDetail{display:block;font-size:14px;line-height:1.6;color:#d1e9e4}#buyerDetail a{margin-inline-start:8px}.buyerBubble{padding:0}
