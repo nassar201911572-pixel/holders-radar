@@ -9,3 +9,20 @@ test('paginates; DexScreener failure is not zero',async()=>{
     const result=method==='getTokenSupply'?{value:{amount:'2000'}}:{token_accounts:Array.from({length:params.page===1?1000:1},(_,i)=>acc(params.page+'-'+i,1))};
     return{ok:true,json:async()=>({result})}};
   const r=await loadToken('x',{key:'k',f});assert.equal(r.holders,1001);assert.equal(r.trades.h24,null);assert.equal(r.complete,true)});
+
+import {spawn} from 'node:child_process';
+test('private routes are disabled; public page stays available',{timeout:15000},async t=>{
+  const child=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'0',DB_PATH:':memory:',HELIUS_API_KEY:'',TELEGRAM_BOT_TOKEN:''},stdio:['ignore','pipe','pipe']});
+  t.after(()=>child.kill());
+  const port=await new Promise((resolve,reject)=>{
+    let s='';child.stdout.on('data',d=>{s+=d;const m=s.match(/localhost:(\d+)/);if(m)resolve(m[1])});
+    child.on('error',reject);child.on('exit',code=>reject(Error('server exited '+code)));
+    t.signal.addEventListener('abort',()=>reject(Error('server startup timed out')),{once:true});
+  });
+  const base='http://127.0.0.1:'+port;
+  for(const path of ['/me','/api/pnl/example','/api/room/example']){
+    const r=await fetch(base+path);assert.equal(r.status,404);await r.text();
+  }
+  const r=await fetch(base+'/');assert.equal(r.status,200);
+  assert(!(await r.text()).includes('/api/pnl/'));
+});
