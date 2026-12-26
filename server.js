@@ -2,9 +2,6 @@ import http from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {DatabaseSync} from 'node:sqlite';
 import {isMint,loadToken} from './lib.js';
-import {createWallet,money} from './wallet.js';
-const {WALLET_ADDRESS,TELEGRAM_CHAT_ID}=process.env;
-const me=process.env.HELIUS_API_KEY&&WALLET_ADDRESS?createWallet({key:process.env.HELIUS_API_KEY,wallet:WALLET_ADDRESS}):null;
 const {HELIUS_API_KEY:key,TELEGRAM_BOT_TOKEN:bot,PUBLIC_URL='http://localhost:3000',PORT=3000,DB_PATH='radar.db'}=process.env;
 const db=new DatabaseSync(DB_PATH);
 db.exec('CREATE TABLE IF NOT EXISTS snapshots(mint TEXT,at INTEGER,holders INTEGER,top10 REAL);CREATE INDEX IF NOT EXISTS i ON snapshots(mint,at)');
@@ -19,7 +16,7 @@ function get(mint){
   cache.set(mint,{at:Date.now(),p});p.catch(()=>cache.delete(mint));
   return p;
 }
-http.createServer(async(req,res)=>{
+const server=http.createServer(async(req,res)=>{
   const send=(code,body,type='application/json')=>{res.writeHead(code,{'content-type':type+';charset=utf-8','x-content-type-options':'nosniff'});res.end(body)};
   const path=req.url.split('?')[0];
   if(path==='/')return send(200,await readFile(new URL('./index.html',import.meta.url)),'text/html');
@@ -37,7 +34,8 @@ http.createServer(async(req,res)=>{
     const history=db.prepare('SELECT at,holders,top10 FROM snapshots WHERE mint=? ORDER BY at DESC LIMIT 60').all(m[1]);
     send(200,JSON.stringify({...data,history}));
   }catch(e){console.error(e.message);send(502,'{"error":"تعذّر جلب البيانات من المصدر. تحقق من العنوان وأعد المحاولة"}')}
-}).listen(PORT,()=>console.log('http://localhost:'+PORT));
+});
+server.listen(Number(PORT),()=>console.log('http://localhost:'+server.address().port));
 async function poll(offset=0){
   try{
     const api=`https://api.telegram.org/bot${bot}/`;
@@ -55,16 +53,4 @@ async function poll(offset=0){
   }catch(e){console.error('bot:',e.message);setTimeout(poll,5000,offset)}
 }
 if(bot)poll();
-
-async function watch(){
-  try{
-    await me.check(async mint=>{
-      const r=await me.pnl(mint).catch(()=>null);
-      const res=await fetch(`https://api.telegram.org/bot${bot}/sendMessage`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({chat_id:TELEGRAM_CHAT_ID,text:`اشتريت ${r?.symbol||'عملة جديدة'}\n${money(r)}\n${PUBLIC_URL}/me?mint=${mint}`})});
-      if(!res.ok)throw Error('telegram '+res.status);
-    });
-  }catch(e){console.error('watch:',e.message)}
-  setTimeout(watch,15000);
-}
-if(me&&bot&&TELEGRAM_CHAT_ID)watch();
 
