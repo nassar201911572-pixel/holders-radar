@@ -61,20 +61,4 @@ $('form').onsubmit=e=>{e.preventDefault();const m=$('#mint').value.trim();histor
 const q=new URLSearchParams(location.search).get('mint');if(q){$('#mint').value=q;show(q)}
 </script>
 
-<script>
-(()=>{const box=document.createElement('p');box.id='mine';box.style.cssText='font-size:24px;font-weight:700;color:var(--text);margin:8px 0';
-document.querySelector('form').after(box);
-let shown='';
-async function tick(){
-  const typed=document.querySelector('#mint').value.trim(),m=typed||new URLSearchParams(location.search).get('mint');
-  if(m!==shown){box.textContent='';shown=m}
-  if(!m||document.hidden)return;
-  try{const r=await fetch('/api/pnl/'+encodeURIComponent(m)),d=await r.json();
-    if(m!==shown)return;
-    box.textContent=r.ok&&d?(d.pnl>=0?'ربحك: +$':'خسارتك: -$')+Math.abs(d.pnl).toFixed(2)+' (تقريبي)':'';
-    box.style.color=d&&d.pnl>=0?'#4ade80':'#f87171';
-  }catch{box.textContent=''}
-}
-tick();setInterval(tick,30000);document.querySelector('form').addEventListener('submit',()=>setTimeout(tick,100));
-})();
-</script>
+</html>
