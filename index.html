@@ -1,73 +1,83 @@
 <!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Holders Radar</title>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;700&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:dark;--bg:#090d16;--card:#131b29;--line:#273448;--text:#eef4fb;--mute:#a4b3c8;--a:#a9c4ff}
-*{box-sizing:border-box}
-body{margin:0 auto;max-width:1120px;background:var(--bg);color:var(--text);font:16px/1.65 'IBM Plex Sans Arabic',system-ui;padding:calc(20px + env(safe-area-inset-top)) clamp(16px,4vw,40px) calc(28px + env(safe-area-inset-bottom))}
-.brand{display:flex;align-items:center;gap:14px;margin-bottom:24px}
-.brand-mark{width:46px;height:46px;border:1px solid #42577b;border-radius:15px;display:grid;place-items:center;background:#1c2941;flex:none}.brand-mark svg{width:28px;height:28px}
-h1{font-size:clamp(23px,4vw,30px);line-height:1.25;margin:0;letter-spacing:-.025em;direction:ltr;text-align:right}.brand p{margin:3px 0 0;font-size:13px}
-form{display:flex;gap:10px;padding:10px;border:1px solid var(--line);border-radius:18px;background:var(--card)}
-input,button{font:inherit;font-size:16px;padding:12px 15px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
-input{flex:1;min-width:0;direction:ltr}input::placeholder{color:var(--mute)}
-button{background:var(--a);border-color:transparent;color:#101b30;font-weight:700;min-width:86px;cursor:pointer}
-button:focus-visible,input:focus-visible{outline:3px solid #a9c4ff;outline-offset:3px}
-#status{margin:12px 2px;min-height:24px}
-.panel{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:16px}
-.panel-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
-h2{font-size:17px;margin:0;font-weight:700}
-.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--mute)}
-.legend span{display:flex;align-items:center;gap:6px}.dot{width:9px;height:9px;border-radius:50%;background:#7c74f0;display:inline-block}.dot.pool{background:#f0a040}
-#stage{height:clamp(270px,52vh,540px);margin:14px 0 10px;border:1px solid var(--line);border-radius:14px;overflow:hidden;touch-action:none;background:radial-gradient(ellipse at 50% 42%,#1a2943 0%,#0b1220 65%);background-color:#0b1220}
-#stage canvas{display:block}#pick{color:var(--text);margin:0;font-size:13px;min-height:22px}
-dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:12px 0 0}
-dl div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:15px;min-width:0}
-dt{color:var(--mute);font-size:13px}dd{margin:4px 0 0;font-size:clamp(18px,2.7vw,24px);font-weight:700;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-p{color:var(--mute);font-size:13px;overflow-wrap:anywhere}.info{margin-top:18px;padding:12px 15px;border-inline-start:2px solid #42577b}.section-title{margin-top:24px}
-@media(max-width:680px){dl{grid-template-columns:repeat(2,minmax(0,1fr))}.panel{padding:12px}.brand{margin-bottom:18px}form{gap:7px;padding:8px}input,button{padding:10px}button{min-width:70px}}
-@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+:root{color-scheme:dark;--bg:#08090d;--card:#111218;--line:#282a39;--text:#f3f4f8;--mute:#a5a5b0;--a:#b7adfa}
+*{box-sizing:border-box}body{margin:0 auto;max-width:780px;background:var(--bg);color:var(--text);font:15px/1.55 'IBM Plex Sans Arabic',system-ui;padding:calc(14px + env(safe-area-inset-top)) 12px calc(28px + env(safe-area-inset-bottom))}
+.brand{display:flex;align-items:center;gap:10px;margin-bottom:14px}.brand-mark{width:40px;height:40px;display:grid;place-items:center;border-radius:14px;background:#1a1a24;border:1px solid #323244;flex:none}.brand-mark svg{width:25px;height:25px}h1{font-size:19px;line-height:1.2;margin:0;direction:ltr;text-align:right}.brand p{margin:2px 0 0;font-size:12px}.brand::after{content:'بيانات عامة';margin-inline-start:auto;border:1px solid var(--line);border-radius:100px;padding:5px 10px;color:var(--mute);font-size:11px;white-space:nowrap}
+form{display:flex;gap:7px;margin-bottom:12px}input,button{font:inherit;color:inherit;border:1px solid #303140;background:#14151d;border-radius:13px;padding:10px 12px}input{flex:1;min-width:0;direction:ltr;font-size:16px}input::placeholder{color:#92939f}form button{font-weight:700;cursor:pointer;background:#272439;color:#e9e4ff}button:focus-visible,input:focus-visible{outline:2px solid var(--a);outline-offset:3px}
+.panel{position:relative;background:#0a0b0f;border:1px solid #38334e;border-radius:23px;padding:14px;overflow:hidden}.panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}h2{font-size:16px;margin:0;font-weight:700}.token-head{display:flex;align-items:center;gap:10px;min-width:0}.token-icon{width:38px;height:38px;border-radius:12px;background:linear-gradient(140deg,#353440,#14151b);border:1px solid #41414c;flex:none}.token-name{font-size:16px;font-weight:700;overflow-wrap:anywhere}.token-sub{font-size:11px;color:var(--mute)}
+#status{margin:8px 2px 0;min-height:20px;font-size:12px;color:var(--mute)}
+#stage{position:relative;isolation:isolate;width:100%;aspect-ratio:100/120;max-height:70vh;min-height:250px;margin:8px 0;background:radial-gradient(circle at 32% 30%,#16131e 0,transparent 42%),radial-gradient(circle,#29293560 1px,transparent 1px) 0 0/19px 19px;overflow:hidden;border-radius:16px}
+.bubble{position:absolute;aspect-ratio:1;border:1px solid #a49aff80;border-radius:50%;transform:translate(-50%,-50%);padding:0;display:grid;place-content:center;color:#fff;cursor:pointer;min-width:0;background:radial-gradient(circle at 30% 23%,#e7e3ffb0 0%,#aaa0e8 14%,#6454a6 48%,#27213f 85%);box-shadow:inset -3px -5px 14px #0004,0 0 12px #8f7be62b;text-align:center;font-size:clamp(10px,2.9vw,19px);font-weight:700;font-variant-numeric:tabular-nums;direction:ltr}
+.bubble.pool{background:radial-gradient(circle at 30% 23%,#ffe5b5 0%,#d39b58 19%,#935827 58%,#372416 90%);border-color:#e8b67b99;box-shadow:0 0 10px #dc9b492b}.bubble.selected{outline:2px solid #e3d9ff;outline-offset:3px;z-index:2}.bubble span{pointer-events:none}.bubble:focus-visible{z-index:3}
+.legend{display:flex;gap:6px 14px;flex-wrap:wrap;color:var(--mute);font-size:12px;padding-top:8px}.legend span{display:flex;align-items:center;gap:5px}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#9d8bed}.dot.pool{background:#e0aa66}
+#pick{margin:6px 0 0;color:var(--text);font-size:12px;min-height:20px;overflow-wrap:anywhere}
+.section-title{margin-top:16px}dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0 0}dl div{background:linear-gradient(145deg,#181920,#101116);border:1px solid #292a34;border-radius:18px;padding:13px;min-width:0}dt{color:var(--mute);font-size:12px}dd{margin:4px 0 0;font-size:clamp(18px,4vw,25px);font-weight:700;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+p{font-size:12px;color:var(--mute);overflow-wrap:anywhere}.info{margin:15px 3px}.empty{position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:18px;color:var(--mute);font-size:13px}
+@media(min-width:700px){dl{grid-template-columns:repeat(4,minmax(0,1fr))}#stage{aspect-ratio:auto;height:500px}}
+@media(max-width:360px){.panel{padding:10px}.brand::after{display:none}}
 </style>
 <header class="brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><circle cx="16" cy="16" r="13" stroke="#a9c4ff" opacity=".35"/><circle cx="16" cy="16" r="8" stroke="#a9c4ff" opacity=".55"/><path d="M16 16L25 7" stroke="#a9c4ff" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="16" r="3" fill="#a9c4ff"/></svg></span><div><h1>Holders Radar</h1><p>لوحة عرض البيانات العامة</p></div></header>
 <form><input id="mint" placeholder="Token mint address" aria-label="عنوان العملة" autocomplete="off"><button>اعرض</button></form>
 <p id="status" role="status" aria-live="polite">أدخل عنوان عملة على Solana.</p>
-<section class="panel" aria-labelledby="map-title"><div class="panel-head"><h2 id="map-title">خريطة المحافظ</h2><div class="legend"><span><i class="dot"></i> محفظة</span><span><i class="dot pool"></i> مجمّع سيولة معروف</span></div></div><div id="stage"></div><p id="pick">المس فقاعة لعرض المحفظة. اسحب للتدوير.</p></section>
+<section class="panel" aria-labelledby="map-title"><div class="panel-head"><div class="token-head"><span class="token-icon" aria-hidden="true"></span><div><h2 id="map-title" class="token-name">خريطة المحافظ</h2><div class="token-sub">توزيع الملكية العامة</div></div></div></div><div id="stage" aria-label="خريطة توزيع الملكية"><div class="empty">أدخل عنوان التوكن لعرض خريطة الملكية.</div></div><div class="legend"><span><i class="dot"></i> محفظة</span><span><i class="dot pool"></i> مجمّع سيولة معروف</span><span>الحجم ≈ نسبة الملكية</span></div><p id="pick" aria-live="polite">المس فقاعة لعرض تفاصيل الملكية.</p></section>
 <h2 class="section-title">ملخص البيانات</h2><dl id="stats"></dl>
-<p class="info">مساحة الفقاعة تقريباً بنسبة الملكية (الصغيرة جداً مكبّرة لتظهر)، وتُعرض أكبر 100 محفظة. البرتقالي: مجمّع سيولة تم التعرف عليه. قد تبقى مجمّعات ومنصات غير معلَّمة وتدخل في التركز. المالك الواحد قد يملك عدة محافظ. أعداد الشراء والبيع عمليات (لا أشخاص) من DexScreener، والملكية من Helius. ليست نصيحة مالية. لا نطلب مفاتيح أو عبارات استرداد.</p>
+<p class="info">مساحة الفقاعة تقريباً بنسبة الملكية (الصغيرة جداً مكبّرة لتظهر)، وتُعرض حتى 100 محفظة حسب البيانات والمساحة. البرتقالي: مجمّع سيولة تم التعرف عليه. قد تبقى مجمّعات ومنصات غير معلَّمة وتدخل في التركز. المالك الواحد قد يملك عدة محافظ. أعداد الشراء والبيع عمليات (لا أشخاص) من DexScreener، والملكية من Helius. ليست نصيحة مالية. لا نطلب مفاتيح أو عبارات استرداد.</p>
 <script type="module">
-import * as T from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 const $=s=>document.querySelector(s),stage=$('#stage');
-let scene,cam,ren,group,timer,current='';
-try{
-  ren=new T.WebGLRenderer({antialias:true,alpha:true});ren.setPixelRatio(Math.min(devicePixelRatio,2));stage.append(ren.domElement);
-  scene=new T.Scene();cam=new T.PerspectiveCamera(45,1,.1,500);group=new T.Group();
-  const l=new T.DirectionalLight(0xffffff,2);l.position.set(-1,2,3);scene.add(group,l,new T.AmbientLight(0xffffff,.8));
-  const size=()=>{const{clientWidth:w,clientHeight:h}=stage;ren.setSize(w,h);cam.aspect=w/h;cam.position.z=34/Math.min(1,w/h);cam.updateProjectionMatrix();ren.render(scene,cam)};
-  new ResizeObserver(size).observe(stage);
-  let x,y,moved=0;
-  stage.onpointerdown=e=>{x=e.clientX;y=e.clientY;moved=0;stage.setPointerCapture(e.pointerId)};
-  stage.onpointermove=e=>{if(!e.buttons)return;const dx=e.clientX-x,dy=e.clientY-y;moved+=Math.abs(dx)+Math.abs(dy);group.rotation.y+=dx*.008;group.rotation.x+=dy*.008;x=e.clientX;y=e.clientY;ren.render(scene,cam)};
-  stage.onpointerup=e=>{if(moved>8)return;const r=stage.getBoundingClientRect(),ray=new T.Raycaster();ray.setFromCamera(new T.Vector2((e.clientX-r.left)/r.width*2-1,1-(e.clientY-r.top)/r.height*2),cam);
-    const h=ray.intersectObjects(group.children)[0];if(h){const d=h.object.userData;$('#pick').textContent=`${d.owner} — ${d.pct}%${d.pool?' (مجمّع سيولة)':''}`}};
-}catch{stage.textContent='تعذّر تشغيل العرض ثلاثي الأبعاد على هذا الجهاز.'}
+let timer,current='',selected=null,lastList=[];
 function draw(list){
-  if(!ren)return;
-  for(const c of group.children){c.geometry.dispose();c.material.dispose()}group.clear();
-  const max=list[0]?.pct||1,placed=[];
-  for(const h of list){
-    const r=Math.max(.35,6*Math.sqrt(h.pct/max));let p=new T.Vector3();
-    for(let i=1;placed.some(q=>q.p.distanceTo(p)<q.r+r+.15);i++){const a=i*2.4,z=Math.cos(i*.7)*.6,d=Math.cbrt(i)*2;p.set(Math.cos(a)*d,Math.sin(a)*d,z*d)}
-    placed.push({p,r});
-    const b=new T.Mesh(new T.SphereGeometry(r,32,20),new T.MeshStandardMaterial({color:h.pool?0xf0a040:0x7c74f0,roughness:.25,metalness:.2}));
-    b.position.copy(p);b.userData=h;group.add(b);
+  lastList=list;stage.replaceChildren();
+  if(!list.length){const empty=document.createElement('div');empty.className='empty';empty.textContent='لا توجد بيانات ملكية معروضة.';stage.append(empty);return}
+  const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;
+  const valid=list.filter(x=>Number.isFinite(Number(x.pct))&&Number(x.pct)>=0);
+  const max=Math.max(0.001,...valid.map(x=>Number(x.pct)));
+  let placed=[];
+  const unit=Math.min(w,h),cx=w*.48,cy=h*.46;
+  for(let scale=1;scale>=.18;scale*=.8){
+    placed=[];
+    for(const d of valid){
+      const r=Math.max(3,unit*.205*Math.sqrt(Number(d.pct)/max)*scale);
+      let best=null,bestScore=Infinity;
+      const step=Math.max(3,Math.min(9,r*.55));
+      for(let y=r+3;y<=h-r-3;y+=step)for(let x=r+3;x<=w-r-3;x+=step){
+        if(placed.some(q=>(q.x-x)**2+(q.y-y)**2<(q.r+r+3)**2))continue;
+        const score=(x-cx)**2+(y-cy)**2;
+        if(score<bestScore){best={d,x,y,r};bestScore=score}
+      }
+      if(!best)break;placed.push(best);
+    }
+    if(placed.length===valid.length)break;
   }
-  ren.render(scene,cam);
+  for(const {d,x,y,r} of placed){
+    const b=document.createElement('button');b.type='button';b.className='bubble'+(d.pool?' pool':'')+(selected===d.owner?' selected':'');b.style.left=x+'px';b.style.top=y+'px';b.style.width=2*r+'px';b.setAttribute('aria-label',d.owner+' — '+d.pct+'%');
+    if(r>=27){const t=document.createElement('span');t.textContent=Number(d.pct).toFixed(1)+'%';b.append(t)}
+    b.onclick=()=>{selected=d.owner;stage.querySelectorAll('.selected').forEach(el=>el.classList.remove('selected'));b.classList.add('selected');$('#pick').textContent=d.owner+' — '+d.pct+'%'+(d.pool?' (مجمّع سيولة)':'')};
+    stage.append(b);
+  }
+  if(placed.length<valid.length)$('#pick').textContent='المساحة لا تكفي لعرض كل الفقاعات: '+placed.length+' من '+valid.length+'.';
 }
+let resizeTimer;new ResizeObserver(()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(lastList.length)draw(lastList)},120)}).observe(stage);
 const n=v=>v==null?'غير متاح':Number(v).toLocaleString('en');
 async function load(){
   clearTimeout(timer);const mint=current;
   try{
     const r=await fetch('/api/token/'+encodeURIComponent(mint)),d=await r.json();
     if(mint!==current)return;if(!r.ok)throw Error(d.error);
+    $('#map-title').textContent=d.symbol?'
+    const pct=v=>v==null?'غير متاح':v+'%',t=k=>d.trades[k]?`${n(d.trades[k].buys)} / ${n(d.trades[k].sells)}`:'غير متاح';
+    $('#stats').replaceChildren(...[['المحافظ المالكة',(d.complete?'':'على الأقل ')+n(d.holders)],['القيمة السوقية $',n(d.marketCap)],['أكبر محفظة',pct(d.top1)],['أكبر 10',pct(d.top10)],['أكبر 50',pct(d.top50)],['شراء / بيع 5 دقائق',t('m5')],['شراء / بيع ساعة',t('h1')],['شراء / بيع 24 ساعة',t('h24')]].map(([k,v])=>{const e=document.createElement('div'),a=document.createElement('dt'),b=document.createElement('dd');a.textContent=k;b.textContent=v;b.dir='auto';e.append(a,b);return e}));
+    $('#status').textContent=`${d.symbol??mint} · آخر تحديث ${new Date(d.updated).toLocaleTimeString('ar')}`+(d.complete?'':' · البيانات جزئية، لذلك لا يُحسب التركز والفقاعات قد لا تشمل الأكبر');
+  }catch(e){if(mint===current)$('#status').textContent='فشل التحديث: '+e.message+'. المعروض قد يكون قديماً.'}
+  if(mint===current)timer=setTimeout(load,60000);
+}
+function show(m){current=m;selected=null;$('#map-title').textContent='خريطة المحافظ';$('#pick').textContent='المس فقاعة لعرض تفاصيل الملكية.';draw([]);$('#stats').replaceChildren();$('#status').textContent='جارٍ التحميل…';load()}
+$('form').onsubmit=e=>{e.preventDefault();const m=$('#mint').value.trim();history.replaceState(0,'','?mint='+encodeURIComponent(m));show(m)};
+const q=new URLSearchParams(location.search).get('mint');if(q){$('#mint').value=q;show(q)}
+</script>
+
+</html>
++d.symbol:'خريطة المحافظ';
     draw(d.bubbles);
     const pct=v=>v==null?'غير متاح':v+'%',t=k=>d.trades[k]?`${n(d.trades[k].buys)} / ${n(d.trades[k].sells)}`:'غير متاح';
     $('#stats').replaceChildren(...[['المحافظ المالكة',(d.complete?'':'على الأقل ')+n(d.holders)],['القيمة السوقية $',n(d.marketCap)],['أكبر محفظة',pct(d.top1)],['أكبر 10',pct(d.top10)],['أكبر 50',pct(d.top50)],['شراء / بيع 5 دقائق',t('m5')],['شراء / بيع ساعة',t('h1')],['شراء / بيع 24 ساعة',t('h24')]].map(([k,v])=>{const e=document.createElement('div'),a=document.createElement('dt'),b=document.createElement('dd');a.textContent=k;b.textContent=v;b.dir='auto';e.append(a,b);return e}));
