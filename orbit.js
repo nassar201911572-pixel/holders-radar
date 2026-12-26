@@ -15,9 +15,37 @@ function simulate(){
  snapshot={complete:true,holders:entries.length,marketCap:48200,bubbles:entries.map((pct,i)=>({owner:'Orbit '+(i+1),pct}))};
  data={wallet:'Orbit 3',balance:15000,market:{symbol:'ORBIT',trades:[{wallet:'Orbit 14',side:step%2?'buy':'sell',usd:1446,time:Date.now()}]},pnl:{value:32.5,unit:'USD'},fills:[{side:'buy',qty:15000,cash:-690,unit:'USD'}],at:Date.now()};
 }
+let source,streamMint='',recentTrades=[],freshHoldings=new Map();
+let pulseTimer;
+function connectStream(mint){
+ if(streamMint===mint)return;
+ source?.close();streamMint=mint;recentTrades=[];freshHoldings.clear();
+ source=new EventSource('/api/stream/'+encodeURIComponent(mint));
+ source.addEventListener('trade',e=>{
+  if(denied)return;
+  const trade=JSON.parse(e.data);
+  if(recentTrades.some(x=>x.sig===trade.sig&&x.wallet===trade.wallet))return;
+  if(Date.now()-Date.parse(trade.time)<30000){
+   const pulse=$('pulse');pulse.textContent=(trade.side==='buy'?t('شراء','Buy'):t('بيع','Sell'))+' · '+short(trade.wallet)+' · '+num(Math.abs(trade.qty));
+   pulse.className=trade.side==='buy'?'positive':'negative';pulse.hidden=false;
+   clearTimeout(pulseTimer);pulseTimer=setTimeout(()=>{pulse.hidden=true;},5000);
+  }
+  recentTrades=[trade,...recentTrades].sort((a,b)=>b.slot-a.slot).slice(0,80);render();
+ });
+ source.addEventListener('holding',e=>{
+  if(denied)return;
+  const h=JSON.parse(e.data);
+  if((freshHoldings.get(h.owner)?.slot||0)>h.slot)return;
+  freshHoldings.set(h.owner,h);
+  if(freshHoldings.size>300)freshHoldings.delete(freshHoldings.keys().next().value);
+  render();
+ });
+}
 function plot(){
  const area=$('sky'), layer=$('orbs'), w=area.clientWidth,h=area.clientHeight;
- const list=(snapshot?.bubbles||[]).filter(x=>x.pct>0).slice(0,18);
+ const ranked=new Map((snapshot?.bubbles||[]).map(h=>[h.owner,h]));
+ for(const h of freshHoldings.values())if(Date.now()-h.at<90000)ranked.set(h.owner,h);
+ const list=[...ranked.values()].filter(x=>x.pct>0).sort((a,b)=>b.pct-a.pct).slice(0,18);
  const current=new Set(list.map(x=>x.owner));
  for(const el of [...layer.children])if(!current.has(el.dataset.owner)){el.classList.add('exiting');setTimeout(()=>{if(el.classList.contains('exiting'))el.remove()},520);}
  if(!current.has(selected))selected=current.has(data?.wallet)?data.wallet:list[0]?.owner||'';
@@ -65,14 +93,15 @@ function render(){
   document.querySelector('.result small').textContent=t('سعر العملة','Token price');
   $('pnl').textContent=snapshot?.price!=null?'$'+Number(snapshot.price).toPrecision(5):'—';
   $('qty').closest('.stat').hidden=true;
-  const feed=document.querySelector('.activity');feed.hidden=true;
+  document.querySelector('.activity').hidden=false;
   let link=document.getElementById('full');if(!link){link=document.createElement('a');link.id='full';link.className='telegram';document.querySelector('aside').append(link);}
   link.textContent=t('تفاصيل العملة ↗','Token details ↗');link.href='/public?'+params;
  }
  $('mine').setAttribute('aria-pressed',own);$('flow').setAttribute('aria-pressed',!own);
- const rows=$('rows');rows.replaceChildren();const events=own?data?.fills?.slice().reverse():data?.market?.trades;
+ const rows=$('rows');rows.replaceChildren();const events=own?data?.fills?.slice().reverse():[...recentTrades,...(data?.market?.trades||[]).filter(x=>!recentTrades.some(y=>x.sig===y.sig))];
  for(const x of (events||[]).slice(0,80)){const r=document.createElement('div');r.className='row';const s=document.createElement('b');s.className=x.side==='buy'?'positive':'negative';s.textContent=x.side==='buy'?t('شراء','Buy'):t('بيع','Sell');r.append(s);
  const label=document.createElement('span');label.textContent=own?num(Math.abs(x.qty))+' · '+num(Math.abs(x.cash),6)+' '+x.unit:short(x.wallet)+(x.usd!=null?' · $'+num(x.usd,2):'');r.append(label);
+ if(!own&&x.qty!=null)label.textContent+=' · '+num(Math.abs(x.qty))+' '+(data?.market?.symbol||'');
  if(x.time){const time=document.createElement('time');time.textContent=new Date(own?x.time*1000:x.time).toLocaleTimeString(english?'en-GB':'ar',{timeZone:'Asia/Jerusalem'});r.append(time);}
  if(/^[1-9A-HJ-NP-Za-km-z]{70,90}$/.test(x.sig||'')){const a=document.createElement('a');a.href='https://solscan.io/tx/'+x.sig;a.target='_blank';a.rel='noreferrer';a.textContent='Solscan ↗';r.append(a);}rows.append(r);}
  if(!rows.children.length){const e=document.createElement('div');e.className='empty';e.textContent=t('لا توجد عمليات متاحة للعرض','No activity available');rows.append(e);}
@@ -89,7 +118,7 @@ async function refresh(){
   const mint=params.get('mint');
   $('mine').hidden=true;
   if(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)){
-   data={mint,market:{symbol:short(mint)}};
+   connectStream(mint);data={mint,market:{symbol:short(mint)}};
    try{const r=await fetch('/api/token/'+mint);if(!r.ok)throw Error();snapshot=await r.json();data.market.symbol=snapshot.symbol||short(mint);data.at=snapshot.updated;stale=false;}catch{snapshot=null;stale=true;}
    render();setTimeout(refresh,60000);
   }else{stale=true;render();}
@@ -98,8 +127,8 @@ async function refresh(){
  if(preview){simulate();render();return;}
  if(!/^[a-f0-9]{64}$/.test(ticket)){denied=true;render();return;}
  try{const r=await fetch('/api/position',{headers:{authorization:'Bearer '+ticket},cache:'no-store'});
- if(r.status===403){denied=true;data=snapshot=null;render();return;}
- if(!r.ok)throw Error();data=await r.json();stale=false;void map(data.mint);
+ if(r.status===403){denied=true;source?.close();recentTrades=[];freshHoldings.clear();data=snapshot=null;render();return;}
+ if(!r.ok)throw Error();data=await r.json();connectStream(data.mint);stale=false;void map(data.mint);
  }catch{stale=true;}render();setTimeout(refresh,15000);
 }
 $('lang').onclick=()=>{english=!english;localStorage.setItem('orbit-language',english?'en':'ar');render()};

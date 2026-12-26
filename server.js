@@ -1,3 +1,4 @@
+import {streamHub} from './trade-stream.js';
 import {watcher, rpcClient, market, profit, address} from './live-watch.js';
 import {demoBot} from './demo-bot.js';
 import http from 'node:http';
@@ -20,6 +21,7 @@ function get(mint){
 }
 const base=process.env.RENDER_EXTERNAL_URL||PUBLIC_URL;
 const rpc=rpcClient(key);
+const streamTrades=streamHub(rpc);
 const telegram=async(method,body={})=>{
   const res=await fetch('https://api.telegram.org/bot'+bot+'/'+method,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(40000)});
   const j=await res.json();if(!j.ok)throw Error('Telegram unavailable');return j.result;
@@ -67,6 +69,7 @@ const server=http.createServer(async(req,res)=>{
   hits.set(ip,(hits.get(ip)||0)+1);
   if(hits.get(ip)>30)return send(429,'{"error":"طلبات كثيرة، انتظر دقيقة"}');
   }
+  if(path.startsWith('/api/stream/'))return streamTrades(req,res,path.slice('/api/stream/'.length));
   if(path==='/api/position'){
     res.setHeader('cache-control','no-store');res.setHeader('referrer-policy','no-referrer');
     const ticket=/^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization||'')?.[1];
