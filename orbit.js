@@ -1,3 +1,4 @@
+import {holderLabel} from './holder-label.js';
 const $=id=>document.getElementById(id);
 const params=new URLSearchParams(location.search);
 const publicView=location.pathname==='/'&&params.has('mint');
@@ -9,6 +10,7 @@ let data=null, snapshot=null, selected='', stale=false, denied=false, loadingMap
 const t=(ar,en)=>english?en:ar;
 const num=(x,max=4)=>Number(x).toLocaleString('en',{maximumFractionDigits:max});
 const short=s=>s.length>12?s.slice(0,4)+'…'+s.slice(-4):s;
+const holderName=owner=>preview&&owner==='Orbit 3'?'BIG money':holderLabel(owner);
 const translations=[...document.querySelectorAll('[data-en]')].map(el=>[el,el.textContent,el.dataset.en]);
 function simulate(){
  const entries=[...amounts]; if(step%2){entries[0]-=3;entries.push(3);}
@@ -26,7 +28,7 @@ function connectStream(mint){
   const trade=JSON.parse(e.data);
   if(recentTrades.some(x=>x.sig===trade.sig&&x.wallet===trade.wallet))return;
   if(Date.now()-Date.parse(trade.time)<30000){
-   const pulse=$('pulse');pulse.textContent=(trade.side==='buy'?t('شراء','Buy'):t('بيع','Sell'))+' · '+short(trade.wallet)+' · '+num(Math.abs(trade.qty));
+   const pulse=$('pulse');pulse.textContent=(trade.side==='buy'?t('شراء','Buy'):t('بيع','Sell'))+' · '+holderName(trade.wallet)+' · '+num(Math.abs(trade.qty));
    pulse.className=trade.side==='buy'?'positive':'negative';pulse.hidden=false;
    clearTimeout(pulseTimer);pulseTimer=setTimeout(()=>{pulse.hidden=true;},5000);
   }
@@ -68,13 +70,13 @@ function plot(){
  for(const [i,p] of placed.entries()){
   const a=p.item;let el=[...layer.children].find(e=>e.dataset.owner===a.owner);
   if(!el){el=document.createElement('button');el.dataset.owner=a.owner;el.onclick=()=>{selected=a.owner;plot()};layer.append(el);}
-  const label=a.owner===data?.wallet?t('محفظتي','My wallet'):short(a.owner), pct=num(a.pct,4)+'%', d=p.r*2;
+  const label=holderName(a.owner), pct=num(a.pct,4)+'%', d=p.r*2;
   el.className='orb'+(a.owner===selected?' selected':'');el.title=label+' · '+pct;el.setAttribute('aria-label',el.title);
   el.style.cssText='width:'+d+'px;height:'+d+'px;left:'+(p.x-p.r)+'px;top:'+(p.y-p.r)+'px;font-size:'+Math.min(24,Math.max(9,d*.17))+'px;--color:'+colors[i%colors.length]+';animation-delay:-'+(i*.53)+'s';
-  el.textContent=d>30?pct:'';if(d>79){const tag=document.createElement('em');tag.textContent=label;el.prepend(tag);}
+  el.textContent=d>=52?label:'';el.dir='ltr';if(d>=52)el.style.fontSize=Math.min(21,d*.145)+'px';
  }
  const focus=list.find(x=>x.owner===selected);
- $('detail').textContent=focus?(focus.owner===data?.wallet?t('محفظتي','My wallet'):short(focus.owner))+' · '+num(focus.pct,4)+'%':t('بيانات الملكية غير متاحة','Ownership data unavailable');
+ $('detail').textContent=focus?holderName(focus.owner)+' · '+num(focus.pct,4)+'%':t('بيانات الملكية غير متاحة','Ownership data unavailable');
 }
 function render(){
  document.documentElement.lang=english?'en':'ar';document.documentElement.dir=english?'ltr':'rtl';
@@ -100,7 +102,7 @@ function render(){
  $('mine').setAttribute('aria-pressed',own);$('flow').setAttribute('aria-pressed',!own);
  const rows=$('rows');rows.replaceChildren();const events=own?data?.fills?.slice().reverse():[...recentTrades,...(data?.market?.trades||[]).filter(x=>!recentTrades.some(y=>x.sig===y.sig))];
  for(const x of (events||[]).slice(0,80)){const r=document.createElement('div');r.className='row';const s=document.createElement('b');s.className=x.side==='buy'?'positive':'negative';s.textContent=x.side==='buy'?t('شراء','Buy'):t('بيع','Sell');r.append(s);
- const label=document.createElement('span');label.textContent=own?num(Math.abs(x.qty))+' · '+num(Math.abs(x.cash),6)+' '+x.unit:short(x.wallet)+(x.usd!=null?' · $'+num(x.usd,2):'');r.append(label);
+ const label=document.createElement('span');label.textContent=own?num(Math.abs(x.qty))+' · '+num(Math.abs(x.cash),6)+' '+x.unit:holderName(x.wallet)+(x.usd!=null?' · $'+num(x.usd,2):'');r.append(label);
  if(!own&&x.qty!=null)label.textContent+=' · '+num(Math.abs(x.qty))+' '+(data?.market?.symbol||'');
  if(x.time){const time=document.createElement('time');time.textContent=new Date(own?x.time*1000:x.time).toLocaleTimeString(english?'en-GB':'ar',{timeZone:'Asia/Jerusalem'});r.append(time);}
  if(/^[1-9A-HJ-NP-Za-km-z]{70,90}$/.test(x.sig||'')){const a=document.createElement('a');a.href='https://solscan.io/tx/'+x.sig;a.target='_blank';a.rel='noreferrer';a.textContent='Solscan ↗';r.append(a);}rows.append(r);}

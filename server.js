@@ -60,7 +60,7 @@ const server=http.createServer(async(req,res)=>{
     res.setHeader('referrer-policy','no-referrer');res.setHeader('cache-control','no-store');
     return send(200,await readFile(new URL('./position.html',import.meta.url)),'text/html');
   }
-  if(path==='/orbit.js'||path==='/orbit.css'||path==='/demo-model.js'||path==='/demo-ui.js'||path==='/demo.css')return send(200,await readFile(new URL('.'+path,import.meta.url)),path.endsWith('.css')?'text/css':'text/javascript');
+  if(path==='/holder-label.js'||path==='/orbit.js'||path==='/orbit.css'||path==='/demo-model.js'||path==='/demo-ui.js'||path==='/demo.css')return send(200,await readFile(new URL('.'+path,import.meta.url)),path.endsWith('.css')?'text/css':'text/javascript');
   if(path==='/public')return send(200,await readFile(new URL('./index.html',import.meta.url)),'text/html');
   if(path==='/demo')return send(200,await readFile(new URL('./demo.html',import.meta.url)),'text/html');
   if(path==='/me'||path.startsWith('/api/pnl/')||path.startsWith('/api/room/'))return send(404,JSON.stringify({error:'غير متاح'}));

@@ -29,6 +29,7 @@ p{font-size:12px;color:var(--mute);overflow-wrap:anywhere}.info{margin:15px 3px}
 <h2 class="section-title">ملخص البيانات</h2><dl id="stats"></dl>
 <p class="info">مساحة الفقاعة تقريباً بنسبة الملكية (الصغيرة جداً مكبّرة لتظهر)، وتُعرض حتى 100 محفظة حسب البيانات والمساحة. حركة الفقاعات بين تحديثات الخريطة لا تعني شراءً أو بيعاً مؤكداً؛ قد تتغير القائمة بسبب ترتيب المحافظ أو اكتمال البيانات. البرتقالي: مجمّع سيولة تم التعرف عليه. قد تبقى مجمّعات ومنصات غير معلَّمة وتدخل في التركز. المالك الواحد قد يملك عدة محافظ. أعداد الشراء والبيع عمليات (لا أشخاص) من DexScreener، والملكية من Helius. ليست نصيحة مالية. لا نطلب مفاتيح أو عبارات استرداد.</p>
 <script type="module">
+import {holderLabel} from "/holder-label.js";
 const $=s=>document.querySelector(s),stage=$('#stage');
 let timer,current='',selected=null,lastList=[];
 function draw(list){
@@ -66,9 +67,9 @@ function draw(list){
     let b=existing.get(d.owner);const fresh=!b;
     if(fresh){b=document.createElement('button');b.type='button';b.dataset.owner=d.owner;stage.append(b)}
     b.disabled=false;b.className='bubble'+(d.pool?' pool':'')+(selected===d.owner?' selected':'')+(fresh?' appearing':'');
-    b.style.left=x+'px';b.style.top=y+'px';b.style.width=2*r+'px';b.setAttribute('aria-label',d.owner+' — '+d.pct+'%');b.replaceChildren();
-    if(r>=27){const t=document.createElement('span');t.textContent=Number(d.pct).toFixed(1)+'%';b.append(t)}
-    b.onclick=()=>{selected=d.owner;stage.querySelectorAll('.selected').forEach(el=>el.classList.remove('selected'));b.classList.add('selected');$('#pick').textContent=d.owner+' — '+d.pct+'%'+(d.pool?' (مجمّع سيولة)':'')};
+    b.style.left=x+'px';b.style.top=y+'px';b.style.width=2*r+'px';b.setAttribute('aria-label',holderLabel(d.owner)+' — '+d.pct+'%');b.replaceChildren();
+    if(r>=27){const t=document.createElement('span');t.textContent=holderLabel(d.owner);t.dir='ltr';t.style.fontSize=Math.min(20,r*.28)+'px';b.append(t)}
+    b.onclick=()=>{selected=d.owner;stage.querySelectorAll('.selected').forEach(el=>el.classList.remove('selected'));b.classList.add('selected');$('#pick').textContent=holderLabel(d.owner)+' — '+d.pct+'%'+(d.pool?' (مجمّع سيولة)':'')};
   }
   if(placed.length<valid.length)$('#pick').textContent='المساحة لا تكفي لعرض كل الفقاعات: '+placed.length+' من '+valid.length+'.';
 }
