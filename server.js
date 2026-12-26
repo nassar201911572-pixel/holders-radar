@@ -23,21 +23,11 @@ http.createServer(async(req,res)=>{
   const send=(code,body,type='application/json')=>{res.writeHead(code,{'content-type':type+';charset=utf-8','x-content-type-options':'nosniff'});res.end(body)};
   const path=req.url.split('?')[0];
   if(path==='/')return send(200,await readFile(new URL('./index.html',import.meta.url)),'text/html');
-  if(path==='/me')return send(200,await readFile(new URL('./me.html',import.meta.url)),'text/html');
+  if(path==='/me'||path.startsWith('/api/pnl/')||path.startsWith('/api/room/'))return send(404,JSON.stringify({error:'غير متاح'}));
   if(path.startsWith('/api/')){
   const ip=req.headers['x-forwarded-for']?.split(',').pop().trim()||req.socket.remoteAddress;
   hits.set(ip,(hits.get(ip)||0)+1);
   if(hits.get(ip)>30)return send(429,'{"error":"طلبات كثيرة، انتظر دقيقة"}');
-  }
-  const rm=path.match(/^\/api\/room\/(\w+)$/);
-  if(rm){
-    if(!me||!isMint(rm[1]))return send(404,'{}');
-    try{return send(200,JSON.stringify(await room(rm[1])))}catch(e){console.error('room:',e.message);return send(502,'{}')}
-  }
-  const w=path.match(/^\/api\/pnl\/(\w+)$/);
-  if(w){
-    if(!me||!isMint(w[1]))return send(404,'{}');
-    try{return send(200,JSON.stringify(await me.pnl(w[1])))}catch(e){console.error('pnl:',e.message);return send(502,'{}')}
   }
   const m=path.match(/^\/api\/token\/(\w+)$/);
   if(!m||!isMint(m[1]))return send(404,'{"error":"عنوان غير صالح"}');
@@ -78,23 +68,3 @@ async function watch(){
 }
 if(me&&bot&&TELEGRAM_CHAT_ID)watch();
 
-const people=new Map(),rooms=new Map();
-function room(mint){
-  const c=rooms.get(mint);
-  if(c&&Date.now()-c.at<60000)return c.p;
-  if(rooms.size>20)rooms.clear();
-  const p=(async()=>{
-    const mine=await me.pnl(mint); // فقط عملات لمحفظتي علاقة بها
-    if(!mine)return{me:null,others:[]};
-    const t=await get(mint),others=[];
-    for(const h of t.bubbles.filter(h=>!h.pool&&h.owner!==WALLET_ADDRESS).slice(0,15)){
-      if(people.size>200)people.clear();
-      if(!people.has(h.owner))people.set(h.owner,createWallet({key:process.env.HELIUS_API_KEY,wallet:h.owner}));
-      const r=await people.get(h.owner).pnl(mint).catch(()=>null);
-      others.push({owner:h.owner,pct:h.pct,put:r?.put??null,pnl:r?.pnl??null,free:!!r?.free});
-    }
-    return{symbol:mine.symbol,name:t.name,mc:t.marketCap,holders:t.holders,me:{pct:t.bubbles.find(h=>h.owner===WALLET_ADDRESS)?.pct??null,put:mine.put,pnl:mine.pnl},others};
-  })();
-  rooms.set(mint,{at:Date.now(),p});p.catch(()=>rooms.delete(mint));
-  return p;
-}
