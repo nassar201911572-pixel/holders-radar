@@ -27,3 +27,18 @@ test('new purchases only, retries delivery, isolates private links, restores cur
  assert.equal(w.room(token).fills.length,1);assert.equal(w.room('wrong'),null);
  w.unlink('2');assert(w.room(token));w.unlink('1');assert.equal(w.room(token),null);db.close();
 });
+test('recovery replays recent buy without repeating the alert',async()=>{
+ const db=new DatabaseSync(':memory:');
+ const record={signature:'recent',blockTime:Math.floor(Date.now()/1000)};
+ const rpc=async(method,[,opts])=>method==='getTransaction'?tx:opts.until?[]:[record];
+ const alerts=[];
+ const w=watcher(db,rpc,'https://example.com',async(_,text)=>alerts.push(text));
+ for(let i=0;i<2;i++){await w.recover('1',wallet);await w.tick();}
+ assert.equal(alerts.length,1);
+ db.close();
+});
+test('RPC switches sources when confirmed transaction is temporarily missing',async()=>{
+ const {rpcClient}=await import('./live-watch.js');let calls=0;
+ const rpc=rpcClient(null,async()=>++calls===1?{result:null}:{result:tx});
+ assert.equal(await rpc('getTransaction',[]),tx);assert.equal(calls,2);
+});

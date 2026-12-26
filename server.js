@@ -106,6 +106,16 @@ async function poll(offset=0){
         if(text==='/unwatch'){
           live.unlink(chat);await telegram('sendMessage',{chat_id:chat,text:'تم إيقاف المتابعة وإبطال روابط صفقاتك.'});continue;
         }
+        if(text.startsWith('/recover ')){
+          const wallet=text.slice(9).trim();
+          if(!address(wallet)){await telegram('sendMessage',{chat_id:chat,text:'أرسل العنوان العام للمحفظة بعد /recover.'});continue;}
+          try{
+            await live.recover(chat,wallet);
+            await live.tick();
+            await telegram('sendMessage',{chat_id:chat,text:'اكتمل فحص أحدث 50 معاملة ضمن آخر ساعة. المتابعة مفعّلة والتنبيهات السابقة لا تتكرر.'});
+          }catch{await telegram('sendMessage',{chat_id:chat,text:'تعذّر إكمال الاسترجاع الآن. أعد نفس الأمر لاحقاً.'});}
+          continue;
+        }
         if(text.startsWith('/watch ')){
           const wallet=text.slice(7).trim();
           if(!address(wallet)){await telegram('sendMessage',{chat_id:chat,text:'أرسل عنوان سولانا العام فقط مع /watch.'});continue;}

@@ -32,12 +32,18 @@ async function json(url,options){
   if(!r.ok)throw Error('Source unavailable');
   return r.json();
 }
-export function rpcClient(key){
+export function rpcClient(key,request=json){
+  const sources=['https://api.mainnet-beta.solana.com','https://solana-rpc.publicnode.com'];
+  if(key)sources.unshift('https://mainnet.helius-rpc.com/?api-key='+encodeURIComponent(key));
   return async(method,params)=>{
-    const url=key?'https://mainnet.helius-rpc.com/?api-key='+encodeURIComponent(key):'https://api.mainnet-beta.solana.com';
-    const data=await json(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
-    if(data.error||data.result==null)throw Error('RPC unavailable');
-    return data.result;
+    const body=JSON.stringify({jsonrpc:'2.0',id:1,method,params});
+    for(const url of sources){
+      try{
+        const data=await request(url,{method:'POST',headers:{'content-type':'application/json'},body});
+        if(!data.error && data.result!=null)return data.result;
+      }catch{}
+    }
+    throw Error('RPC unavailable: '+method);
   };
 }
 export function watcher(db,rpc,base,notify){
@@ -61,6 +67,18 @@ export function watcher(db,rpc,base,notify){
     const list=await rpc('getSignaturesForAddress',[wallet,{limit:1,commitment:'confirmed'}]);
     atomic(()=>{clear(chat);sql('INSERT INTO watch_users VALUES(?,?,?,?)').run(chat,wallet,list[0]?.signature??null,randomBytes(16).toString('hex'));});
   }
+  async function processItem(u,item,advanceCursor){
+      if(!sql('SELECT 1 FROM watch_users WHERE epoch=?').get(u.epoch))return;
+      const x=item.err?null:fill(await rpc('getTransaction',[item.signature,{encoding:'jsonParsed',maxSupportedTransactionVersion:0,commitment:'confirmed'}]),u.wallet);
+      atomic(()=>{
+        if(!sql('SELECT 1 FROM watch_users WHERE epoch=?').get(u.epoch))return;
+        if(x){
+          if(x.side==='buy')sql('INSERT OR IGNORE INTO watch_rooms VALUES(?,?,?)').run(randomBytes(32).toString('hex'),u.epoch,x.mint);
+          sql('INSERT OR IGNORE INTO watch_fills(epoch,sig,mint,qty,cash,unit,side,time) VALUES(?,?,?,?,?,?,?,?)').run(u.epoch,item.signature,x.mint,x.qty,x.cash,x.unit,x.side,x.time);
+        }
+        if(advanceCursor)sql('UPDATE watch_users SET cursor=? WHERE epoch=?').run(item.signature,u.epoch);
+      });
+  }
   async function scan(u){
     let before;
     const fresh=[];
@@ -70,17 +88,16 @@ export function watcher(db,rpc,base,notify){
       if(batch.length<100)break;
       before=batch.at(-1).signature;
     }while(true);
-    for(const item of fresh.reverse()){
-      if(!sql('SELECT 1 FROM watch_users WHERE epoch=?').get(u.epoch))return;
-      const x=item.err?null:fill(await rpc('getTransaction',[item.signature,{encoding:'jsonParsed',maxSupportedTransactionVersion:0,commitment:'confirmed'}]),u.wallet);
-      atomic(()=>{
-        if(!sql('SELECT 1 FROM watch_users WHERE epoch=?').get(u.epoch))return;
-        if(x){
-          if(x.side==='buy')sql('INSERT OR IGNORE INTO watch_rooms VALUES(?,?,?)').run(randomBytes(32).toString('hex'),u.epoch,x.mint);
-          sql('INSERT OR IGNORE INTO watch_fills(epoch,sig,mint,qty,cash,unit,side,time) VALUES(?,?,?,?,?,?,?,?)').run(u.epoch,item.signature,x.mint,x.qty,x.cash,x.unit,x.side,x.time);
-        }
-        sql('UPDATE watch_users SET cursor=? WHERE epoch=?').run(item.signature,u.epoch);
-      });
+    for(const item of fresh.reverse())await processItem(u,item,true);
+  }
+  async function recover(chat,wallet){
+    await link(chat,wallet);
+    const u=sql('SELECT * FROM watch_users WHERE chat=? AND wallet=?').get(chat,wallet);
+    if(!u)throw Error('Subscription changed');
+    const recent=await rpc('getSignaturesForAddress',[wallet,{limit:50,commitment:'confirmed'}]);
+    const cutoff=Math.floor(Date.now()/1000)-3600;
+    for(const item of recent.reverse()){
+      if(item.blockTime>=cutoff)await processItem(u,item,false);
     }
   }
   async function deliver(u){
@@ -107,7 +124,7 @@ export function watcher(db,rpc,base,notify){
     if(!r)return null;
     return {wallet:r.wallet,mint:r.mint,fills:sql('SELECT sig,side,qty,cash,unit,time FROM watch_fills WHERE epoch=? AND mint=? ORDER BY rowid').all(r.epoch,r.mint)};
   }
-  return {link,unlink:chat=>atomic(()=>clear(chat)),tick,room};
+  return {link,recover,unlink:chat=>atomic(()=>clear(chat)),tick,room};
 }
 export async function market(mint){
   const pairs=await json('https://api.dexscreener.com/token-pairs/v1/solana/'+mint);
