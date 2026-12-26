@@ -5,7 +5,7 @@ export function summarize(accounts,supply,pools=[],complete=true){
   const s=BigInt(supply);
   const all=[...m].sort((a,b)=>b[1]>a[1]?1:b[1]<a[1]?-1:0)
     .map(([owner,v])=>({owner,pct:s?Number(v*1000000n/s)/10000:0,pool:pools.includes(owner)}));
-  const top=n=>complete?+all.slice(0,n).reduce((t,h)=>t+h.pct,0).toFixed(2):null;
+  const top=n=>complete?+all.filter(h=>!h.pool).slice(0,n).reduce((t,h)=>t+h.pct,0).toFixed(2):null;
   return{complete,holders:all.length,top1:top(1),top10:top(10),top50:top(50),bubbles:all.slice(0,100)};
 }
 async function json(f,url,body){

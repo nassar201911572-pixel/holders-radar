@@ -50,6 +50,8 @@ export function createWallet({key,wallet,f=fetch}){
       if(t>0&&d.sol>-0.005&&d.usdc>=0)free=true;
       sol+=d.sol;usdc+=d.usdc;flows.push(d);
     }
+    const net=flows.reduce((t,d)=>t+d.tokens[mint],0);
+    if(Math.abs(net-holding)>Math.max(holding*0.001,1e-6))return null;
     const[p,s]=await Promise.all([price(mint),price(SOL)]);
     if(!s||(holding>0&&!p))return null;
     const value=holding*(p?.usd||0), flow=sol*s.usd+usdc;

@@ -24,6 +24,11 @@ http.createServer(async(req,res)=>{
   const path=req.url.split('?')[0];
   if(path==='/')return send(200,await readFile(new URL('./index.html',import.meta.url)),'text/html');
   if(path==='/me')return send(200,await readFile(new URL('./me.html',import.meta.url)),'text/html');
+  if(path.startsWith('/api/')){
+  const ip=req.headers['x-forwarded-for']?.split(',').pop().trim()||req.socket.remoteAddress;
+  hits.set(ip,(hits.get(ip)||0)+1);
+  if(hits.get(ip)>30)return send(429,'{"error":"طلبات كثيرة، انتظر دقيقة"}');
+  }
   const rm=path.match(/^\/api\/room\/(\w+)$/);
   if(rm){
     if(!me||!isMint(rm[1]))return send(404,'{}');
@@ -37,9 +42,6 @@ http.createServer(async(req,res)=>{
   const m=path.match(/^\/api\/token\/(\w+)$/);
   if(!m||!isMint(m[1]))return send(404,'{"error":"عنوان غير صالح"}');
   if(!key)return send(503,'{"error":"الخادم ينقصه HELIUS_API_KEY"}');
-  const ip=req.headers['x-forwarded-for']?.split(',').pop().trim()||req.socket.remoteAddress;
-  hits.set(ip,(hits.get(ip)||0)+1);
-  if(hits.get(ip)>30)return send(429,'{"error":"طلبات كثيرة، انتظر دقيقة"}');
   try{
     const data=await get(m[1]);
     const history=db.prepare('SELECT at,holders,top10 FROM snapshots WHERE mint=? ORDER BY at DESC LIMIT 60').all(m[1]);
