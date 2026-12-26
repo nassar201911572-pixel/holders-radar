@@ -1,0 +1,62 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Holders Radar</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#080a14;--card:#11152a;--line:#2b315c;--text:#eef0ff;--mute:#969cc4;--a:#7c74f0}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px 'IBM Plex Sans Arabic',system-ui;padding:calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));max-width:640px;margin-inline:auto}
+h1{font-size:22px;margin:0 0 12px}form{display:flex;gap:8px}input,button{font:inherit;font-size:16px;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:inherit}input{flex:1;min-width:0;direction:ltr}button{background:var(--a);color:#080a14;font-weight:700}
+#stage{height:58vh;margin:12px 0;border:1px solid var(--line);border-radius:24px;overflow:hidden;touch-action:none}
+dl{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);border-radius:14px;overflow:hidden}dl div{background:var(--card);padding:12px}dt{color:var(--mute);font-size:13px}dd{margin:0;font-size:22px;font-weight:700}
+p{color:var(--mute);font-size:13px;overflow-wrap:anywhere}#pick{color:var(--text)}
+</style>
+<h1>Holders Radar</h1>
+<form><input id="mint" placeholder="Token mint address" aria-label="عنوان العملة" autocomplete="off"><button>اعرض</button></form>
+<p id="status">أدخل عنوان عملة على Solana.</p>
+<div id="stage"></div><p id="pick">المس فقاعة لعرض المحفظة. اسحب للتدوير.</p>
+<dl id="stats"></dl>
+<p>مساحة الفقاعة تقريباً بنسبة الملكية (الصغيرة جداً مكبّرة لتظهر)، وتُعرض أكبر 100 محفظة. البرتقالي: مجمّع سيولة تم التعرف عليه. قد تبقى مجمّعات ومنصات غير معلَّمة وتدخل في التركز. المالك الواحد قد يملك عدة محافظ. أعداد الشراء والبيع عمليات (لا أشخاص) من DexScreener، والملكية من Helius. ليست نصيحة مالية. لا نطلب مفاتيح أو عبارات استرداد.</p>
+<script type="module">
+import * as T from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+const $=s=>document.querySelector(s),stage=$('#stage');
+let scene,cam,ren,group,timer,current='';
+try{
+  ren=new T.WebGLRenderer({antialias:true,alpha:true});ren.setPixelRatio(Math.min(devicePixelRatio,2));stage.append(ren.domElement);
+  scene=new T.Scene();cam=new T.PerspectiveCamera(45,1,.1,500);group=new T.Group();
+  const l=new T.DirectionalLight(0xffffff,2);l.position.set(-1,2,3);scene.add(group,l,new T.AmbientLight(0xffffff,.8));
+  const size=()=>{const{clientWidth:w,clientHeight:h}=stage;ren.setSize(w,h);cam.aspect=w/h;cam.position.z=34/Math.min(1,w/h);cam.updateProjectionMatrix();ren.render(scene,cam)};
+  new ResizeObserver(size).observe(stage);
+  let x,y,moved=0;
+  stage.onpointerdown=e=>{x=e.clientX;y=e.clientY;moved=0;stage.setPointerCapture(e.pointerId)};
+  stage.onpointermove=e=>{if(!e.buttons)return;const dx=e.clientX-x,dy=e.clientY-y;moved+=Math.abs(dx)+Math.abs(dy);group.rotation.y+=dx*.008;group.rotation.x+=dy*.008;x=e.clientX;y=e.clientY;ren.render(scene,cam)};
+  stage.onpointerup=e=>{if(moved>8)return;const r=stage.getBoundingClientRect(),ray=new T.Raycaster();ray.setFromCamera(new T.Vector2((e.clientX-r.left)/r.width*2-1,1-(e.clientY-r.top)/r.height*2),cam);
+    const h=ray.intersectObjects(group.children)[0];if(h){const d=h.object.userData;$('#pick').textContent=`${d.owner} — ${d.pct}%${d.pool?' (مجمّع سيولة)':''}`}};
+}catch{stage.textContent='تعذّر تشغيل العرض ثلاثي الأبعاد على هذا الجهاز.'}
+function draw(list){
+  if(!ren)return;
+  for(const c of group.children){c.geometry.dispose();c.material.dispose()}group.clear();
+  const max=list[0]?.pct||1,placed=[];
+  for(const h of list){
+    const r=Math.max(.35,6*Math.sqrt(h.pct/max));let p=new T.Vector3();
+    for(let i=1;placed.some(q=>q.p.distanceTo(p)<q.r+r+.15);i++){const a=i*2.4,z=Math.cos(i*.7)*.6,d=Math.cbrt(i)*2;p.set(Math.cos(a)*d,Math.sin(a)*d,z*d)}
+    placed.push({p,r});
+    const b=new T.Mesh(new T.SphereGeometry(r,32,20),new T.MeshStandardMaterial({color:h.pool?0xf0a040:0x7c74f0,roughness:.25,metalness:.2}));
+    b.position.copy(p);b.userData=h;group.add(b);
+  }
+  ren.render(scene,cam);
+}
+const n=v=>v==null?'غير متاح':Number(v).toLocaleString('en');
+async function load(){
+  clearTimeout(timer);const mint=current;
+  try{
+    const r=await fetch('/api/token/'+encodeURIComponent(mint)),d=await r.json();
+    if(mint!==current)return;if(!r.ok)throw Error(d.error);
+    draw(d.bubbles);
+    const pct=v=>v==null?'غير متاح':v+'%',t=k=>d.trades[k]?`${n(d.trades[k].buys)} / ${n(d.trades[k].sells)}`:'غير متاح';
+    $('#stats').replaceChildren(...[['المحافظ المالكة',(d.complete?'':'على الأقل ')+n(d.holders)],['القيمة السوقية $',n(d.marketCap)],['أكبر محفظة',pct(d.top1)],['أكبر 10',pct(d.top10)],['أكبر 50',pct(d.top50)],['شراء / بيع 5 دقائق',t('m5')],['شراء / بيع ساعة',t('h1')],['شراء / بيع 24 ساعة',t('h24')]].map(([k,v])=>{const e=document.createElement('div'),a=document.createElement('dt'),b=document.createElement('dd');a.textContent=k;b.textContent=v;b.dir='auto';e.append(a,b);return e}));
+    $('#status').textContent=`${d.symbol??mint} · آخر تحديث ${new Date(d.updated).toLocaleTimeString('ar')}`+(d.complete?'':' · البيانات جزئية، لذلك لا يُحسب التركز والفقاعات قد لا تشمل الأكبر');
+  }catch(e){if(mint===current)$('#status').textContent='فشل التحديث: '+e.message+'. المعروض قد يكون قديماً.'}
+  if(mint===current)timer=setTimeout(load,60000);
+}
+function show(m){current=m;draw([]);$('#stats').replaceChildren();$('#status').textContent='جارٍ التحميل…';load()}
+$('form').onsubmit=e=>{e.preventDefault();const m=$('#mint').value.trim();history.replaceState(0,'','?mint='+encodeURIComponent(m));show(m)};
+const q=new URLSearchParams(location.search).get('mint');if(q){$('#mint').value=q;show(q)}
+</script>
