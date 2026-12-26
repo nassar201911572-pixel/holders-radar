@@ -64,20 +64,7 @@ async function load(){
   try{
     const r=await fetch('/api/token/'+encodeURIComponent(mint)),d=await r.json();
     if(mint!==current)return;if(!r.ok)throw Error(d.error);
-    $('#map-title').textContent=d.symbol?'
-    const pct=v=>v==null?'غير متاح':v+'%',t=k=>d.trades[k]?`${n(d.trades[k].buys)} / ${n(d.trades[k].sells)}`:'غير متاح';
-    $('#stats').replaceChildren(...[['المحافظ المالكة',(d.complete?'':'على الأقل ')+n(d.holders)],['القيمة السوقية $',n(d.marketCap)],['أكبر محفظة',pct(d.top1)],['أكبر 10',pct(d.top10)],['أكبر 50',pct(d.top50)],['شراء / بيع 5 دقائق',t('m5')],['شراء / بيع ساعة',t('h1')],['شراء / بيع 24 ساعة',t('h24')]].map(([k,v])=>{const e=document.createElement('div'),a=document.createElement('dt'),b=document.createElement('dd');a.textContent=k;b.textContent=v;b.dir='auto';e.append(a,b);return e}));
-    $('#status').textContent=`${d.symbol??mint} · آخر تحديث ${new Date(d.updated).toLocaleTimeString('ar')}`+(d.complete?'':' · البيانات جزئية، لذلك لا يُحسب التركز والفقاعات قد لا تشمل الأكبر');
-  }catch(e){if(mint===current)$('#status').textContent='فشل التحديث: '+e.message+'. المعروض قد يكون قديماً.'}
-  if(mint===current)timer=setTimeout(load,60000);
-}
-function show(m){current=m;selected=null;$('#map-title').textContent='خريطة المحافظ';$('#pick').textContent='المس فقاعة لعرض تفاصيل الملكية.';draw([]);$('#stats').replaceChildren();$('#status').textContent='جارٍ التحميل…';load()}
-$('form').onsubmit=e=>{e.preventDefault();const m=$('#mint').value.trim();history.replaceState(0,'','?mint='+encodeURIComponent(m));show(m)};
-const q=new URLSearchParams(location.search).get('mint');if(q){$('#mint').value=q;show(q)}
-</script>
-
-</html>
-+d.symbol:'خريطة المحافظ';
+    $('#map-title').textContent=d.symbol?String(d.symbol):'خريطة المحافظ';
     draw(d.bubbles);
     const pct=v=>v==null?'غير متاح':v+'%',t=k=>d.trades[k]?`${n(d.trades[k].buys)} / ${n(d.trades[k].sells)}`:'غير متاح';
     $('#stats').replaceChildren(...[['المحافظ المالكة',(d.complete?'':'على الأقل ')+n(d.holders)],['القيمة السوقية $',n(d.marketCap)],['أكبر محفظة',pct(d.top1)],['أكبر 10',pct(d.top10)],['أكبر 50',pct(d.top50)],['شراء / بيع 5 دقائق',t('m5')],['شراء / بيع ساعة',t('h1')],['شراء / بيع 24 ساعة',t('h24')]].map(([k,v])=>{const e=document.createElement('div'),a=document.createElement('dt'),b=document.createElement('dd');a.textContent=k;b.textContent=v;b.dir='auto';e.append(a,b);return e}));
@@ -85,7 +72,7 @@ const q=new URLSearchParams(location.search).get('mint');if(q){$('#mint').value=
   }catch(e){if(mint===current)$('#status').textContent='فشل التحديث: '+e.message+'. المعروض قد يكون قديماً.'}
   if(mint===current)timer=setTimeout(load,60000);
 }
-function show(m){current=m;draw([]);$('#stats').replaceChildren();$('#status').textContent='جارٍ التحميل…';load()}
+function show(m){current=m;selected=null;$('#map-title').textContent='خريطة المحافظ';$('#pick').textContent='المس فقاعة لعرض تفاصيل الملكية.';draw([]);$('#stats').replaceChildren();$('#status').textContent='جارٍ التحميل…';load()}
 $('form').onsubmit=e=>{e.preventDefault();const m=$('#mint').value.trim();history.replaceState(0,'','?mint='+encodeURIComponent(m));show(m)};
 const q=new URLSearchParams(location.search).get('mint');if(q){$('#mint').value=q;show(q)}
 </script>
