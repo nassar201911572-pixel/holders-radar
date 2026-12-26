@@ -1,0 +1,108 @@
+const $=id=>document.getElementById(id);
+const params=new URLSearchParams(location.search);
+const publicView=location.pathname==='/'&&params.has('mint');
+const preview=location.pathname==='/'&&!publicView, ticket=location.hash.slice(1);
+const amounts=[29,21,15,10,7,5,4,3,2,1.5,1,.8,.7];
+const colors=['#337cbd','#7b64ba','#2d9e9a','#dd8869','#537ab0','#86839c'];
+let english=localStorage.getItem('orbit-language')==='en', paused=false, own=false, step=0;
+let data=null, snapshot=null, selected='', stale=false, denied=false, loadingMap=false,lastMap=0;
+const t=(ar,en)=>english?en:ar;
+const num=(x,max=4)=>Number(x).toLocaleString('en',{maximumFractionDigits:max});
+const short=s=>s.length>12?s.slice(0,4)+'…'+s.slice(-4):s;
+const translations=[...document.querySelectorAll('[data-en]')].map(el=>[el,el.textContent,el.dataset.en]);
+function simulate(){
+ const entries=[...amounts]; if(step%2){entries[0]-=3;entries.push(3);}
+ snapshot={complete:true,holders:entries.length,marketCap:48200,bubbles:entries.map((pct,i)=>({owner:'Orbit '+(i+1),pct}))};
+ data={wallet:'Orbit 3',balance:15000,market:{symbol:'ORBIT',trades:[{wallet:'Orbit 14',side:step%2?'buy':'sell',usd:1446,time:Date.now()}]},pnl:{value:32.5,unit:'USD'},fills:[{side:'buy',qty:15000,cash:-690,unit:'USD'}],at:Date.now()};
+}
+function plot(){
+ const area=$('sky'), layer=$('orbs'), w=area.clientWidth,h=area.clientHeight;
+ const list=(snapshot?.bubbles||[]).filter(x=>x.pct>0).slice(0,18);
+ const current=new Set(list.map(x=>x.owner));
+ for(const el of [...layer.children])if(!current.has(el.dataset.owner)){el.classList.add('exiting');setTimeout(()=>{if(el.classList.contains('exiting'))el.remove()},520);}
+ if(!current.has(selected))selected=current.has(data?.wallet)?data.wallet:list[0]?.owner||'';
+ const placed=[];let scale=Math.min(w,h)*.29/Math.sqrt(list[0]?.pct||1);
+ for(let attempt=0;attempt<14;attempt++){
+  placed.length=0;
+  for(const x of list){
+   const r=Math.sqrt(x.pct)*scale;
+   let found=false;
+   for(let k=0;k<1400;k++){
+    const theta=k*2.4,rad=Math.sqrt(k)*.018;
+    const px=w*(.5+rad*Math.cos(theta)),py=h*(.5+rad*Math.sin(theta));
+    if(px-r<5||px+r>w-5||py-r<5||py+r>h-5||placed.some(p=>Math.hypot(p.x-px,p.y-py)<p.r+r+6))continue;
+    placed.push({x:px,y:py,r,item:x});found=true;break;
+   }
+   if(!found)break;
+  }
+  if(placed.length===list.length)break;scale*=.89;
+ }
+ for(const [i,p] of placed.entries()){
+  const a=p.item;let el=[...layer.children].find(e=>e.dataset.owner===a.owner);
+  if(!el){el=document.createElement('button');el.dataset.owner=a.owner;el.onclick=()=>{selected=a.owner;plot()};layer.append(el);}
+  const label=a.owner===data?.wallet?t('محفظتي','My wallet'):short(a.owner), pct=num(a.pct,4)+'%', d=p.r*2;
+  el.className='orb'+(a.owner===selected?' selected':'');el.title=label+' · '+pct;el.setAttribute('aria-label',el.title);
+  el.style.cssText='width:'+d+'px;height:'+d+'px;left:'+(p.x-p.r)+'px;top:'+(p.y-p.r)+'px;font-size:'+Math.min(24,Math.max(9,d*.17))+'px;--color:'+colors[i%colors.length]+';animation-delay:-'+(i*.53)+'s';
+  el.textContent=d>30?pct:'';if(d>79){const tag=document.createElement('em');tag.textContent=label;el.prepend(tag);}
+ }
+ const focus=list.find(x=>x.owner===selected);
+ $('detail').textContent=focus?(focus.owner===data?.wallet?t('محفظتي','My wallet'):short(focus.owner))+' · '+num(focus.pct,4)+'%':t('بيانات الملكية غير متاحة','Ownership data unavailable');
+}
+function render(){
+ document.documentElement.lang=english?'en':'ar';document.documentElement.dir=english?'ltr':'rtl';
+ translations.forEach(([el,ar,en])=>el.textContent=english?en:ar);
+ $('lang').textContent=t('English','عربي');$('mode').textContent=preview?t('محاكاة · بيانات افتراضية','Simulation · fictional data'):t('صفقة خاصة','Private position');
+ $('pause').textContent=paused?t('تحريك','Animate'):t('تثبيت الحركة','Freeze motion');$('sky').classList.toggle('paused',paused);
+ $('symbol').textContent=data?.market?.symbol||t('صفقتي','My position');
+ $('pnl').textContent=data?.pnl?(data.pnl.value>0?'+':'')+num(data.pnl.value,6)+' '+data.pnl.unit:'—';
+ $('pnl').className=data?.pnl?.value>0?'positive':data?.pnl?.value<0?'negative':'';
+ $('qty').textContent=data?.balance==null?'—':num(data.balance);
+ $('count').textContent=snapshot?.complete?num(snapshot.holders):'—';
+ $('cap').textContent=snapshot?.marketCap!=null?'$'+num(snapshot.marketCap,0):'—';
+ $('status').textContent=denied?t('افتح رابط الصفقة الخاص من تيليجرام','Open your private Telegram link'):stale?t('تعذّر التحديث','Update unavailable'):preview?t('نتيجة افتراضية','Simulated result'):data?t('تحديث ','Updated ')+new Date(data.at).toLocaleTimeString(english?'en-GB':'ar',{timeZone:'Asia/Jerusalem'}):t('جارٍ التحميل…','Loading…');
+ if(publicView){
+  $('mode').textContent=t('عملة عامة','Public token');
+  document.querySelector('.result small').textContent=t('سعر العملة','Token price');
+  $('pnl').textContent=snapshot?.price!=null?'$'+Number(snapshot.price).toPrecision(5):'—';
+  $('qty').closest('.stat').hidden=true;
+  const feed=document.querySelector('.activity');feed.hidden=true;
+  let link=document.getElementById('full');if(!link){link=document.createElement('a');link.id='full';link.className='telegram';document.querySelector('aside').append(link);}
+  link.textContent=t('تفاصيل العملة ↗','Token details ↗');link.href='/public?'+params;
+ }
+ $('mine').setAttribute('aria-pressed',own);$('flow').setAttribute('aria-pressed',!own);
+ const rows=$('rows');rows.replaceChildren();const events=own?data?.fills?.slice().reverse():data?.market?.trades;
+ for(const x of (events||[]).slice(0,80)){const r=document.createElement('div');r.className='row';const s=document.createElement('b');s.className=x.side==='buy'?'positive':'negative';s.textContent=x.side==='buy'?t('شراء','Buy'):t('بيع','Sell');r.append(s);
+ const label=document.createElement('span');label.textContent=own?num(Math.abs(x.qty))+' · '+num(Math.abs(x.cash),6)+' '+x.unit:short(x.wallet)+(x.usd!=null?' · $'+num(x.usd,2):'');r.append(label);
+ if(x.time){const time=document.createElement('time');time.textContent=new Date(own?x.time*1000:x.time).toLocaleTimeString(english?'en-GB':'ar',{timeZone:'Asia/Jerusalem'});r.append(time);}
+ if(/^[1-9A-HJ-NP-Za-km-z]{70,90}$/.test(x.sig||'')){const a=document.createElement('a');a.href='https://solscan.io/tx/'+x.sig;a.target='_blank';a.rel='noreferrer';a.textContent='Solscan ↗';r.append(a);}rows.append(r);}
+ if(!rows.children.length){const e=document.createElement('div');e.className='empty';e.textContent=t('لا توجد عمليات متاحة للعرض','No activity available');rows.append(e);}
+ plot();
+}
+async function map(mint){
+ if(loadingMap||Date.now()-lastMap<60000)return;
+ loadingMap=true;lastMap=Date.now();
+ try{const r=await fetch('/api/token/'+encodeURIComponent(mint));if(!r.ok)throw Error();const result=await r.json();if(!denied&&data?.mint===mint)snapshot=result;}
+ catch{snapshot=null;}finally{loadingMap=false;render();}
+}
+async function refresh(){
+ if(publicView){
+  const mint=params.get('mint');
+  $('mine').hidden=true;
+  if(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)){
+   data={mint,market:{symbol:short(mint)}};
+   try{const r=await fetch('/api/token/'+mint);if(!r.ok)throw Error();snapshot=await r.json();data.market.symbol=snapshot.symbol||short(mint);data.at=snapshot.updated;stale=false;}catch{snapshot=null;stale=true;}
+   render();setTimeout(refresh,60000);
+  }else{stale=true;render();}
+  return;
+ }
+ if(preview){simulate();render();return;}
+ if(!/^[a-f0-9]{64}$/.test(ticket)){denied=true;render();return;}
+ try{const r=await fetch('/api/position',{headers:{authorization:'Bearer '+ticket},cache:'no-store'});
+ if(r.status===403){denied=true;data=snapshot=null;render();return;}
+ if(!r.ok)throw Error();data=await r.json();stale=false;void map(data.mint);
+ }catch{stale=true;}render();setTimeout(refresh,15000);
+}
+$('lang').onclick=()=>{english=!english;localStorage.setItem('orbit-language',english?'en':'ar');render()};
+$('pause').onclick=()=>{paused=!paused;render()};$('mine').onclick=()=>{own=true;render()};$('flow').onclick=()=>{own=false;render()};
+new ResizeObserver(plot).observe($('sky'));if(preview)setInterval(()=>{if(!paused){step++;simulate();render();}},9000);
+render();refresh();

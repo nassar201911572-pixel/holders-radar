@@ -1,27 +1,6 @@
-<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>صفقتي · Holders Radar</title><link rel="stylesheet" href="/demo.css">
-<style>.pos{max-width:1000px}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px;margin:16px 0}.metrics .panel{padding:16px}.metrics strong{display:block;font-size:22px;direction:ltr;text-align:right}.feed{padding:0 16px;max-height:420px;overflow:auto}.feed li{border-bottom:1px solid var(--line);padding:9px;display:flex;gap:8px;align-items:center}.feed a,a{color:var(--mint)}.sell{color:#ffae97}.buy{color:var(--mint)}#mint{overflow-wrap:anywhere;font:12px monospace;color:var(--muted)}.pills{display:flex;flex-wrap:wrap;gap:9px;padding:14px}.pills span{display:inline-grid;place-items:center;width:62px;height:62px;border-radius:50%;background:radial-gradient(circle at 30% 23%,#c8ffe19a,#28755c 28%,#11291f);font:12px monospace}.pills .sell{background:radial-gradient(circle at 30% 23%,#ffdec699,#88493a 28%,#351e1e)}small{color:var(--muted)}</style>
-<header><b>Holders Radar</b><span class="tag">متابعة فعلية · قراءة فقط</span></header><main class="pos"><h1 id="name">صفقتي</h1><p id="status" role="status">جارٍ جلب الصفقة…</p><div id="mint"></div><div class="metrics"><div class="panel">رصيد العملة<strong id="qty">—</strong></div><div class="panel">صافي الربح والخسارة التقديري<strong id="pnl">—</strong></div></div><section class="panel"><div class="bar"><b>عمليات محفظتي</b></div><ul class="feed" id="mine"></ul></section><h2>حركة السوق</h2><p>آخر عمليات الشراء والبيع المرصودة في المجمّع المعروض. البيع قد يكون جزئيًا. تعرض الدوائر آخر المتداولين.</p><section class="panel"><div class="pills" id="dots"></div><ul class="feed" id="flow"></ul></section><p><small>الحساب من بداية المتابعة وبعملة الدفع. قد يشمل صافي حركة SOL رسوم الشبكة وإيجار الحسابات. يظهر الربح عندما يتطابق سجل العمليات مع الرصيد ويتوفر سعر مناسب.</small></p></main>
-<script>
-const $=id=>document.getElementById(id),token=location.hash.slice(1),fmt=n=>Number(n).toLocaleString('en',{maximumFractionDigits:6});
-function row(list,side,label,sig){const li=document.createElement('li'),b=document.createElement('b');b.textContent=side==='buy'?'شراء':'بيع';b.className=side;li.append(b,document.createTextNode(label));if(/^[1-9A-HJ-NP-Za-km-z]{70,90}$/.test(sig)){const a=document.createElement('a');a.href='https://solscan.io/tx/'+sig;a.rel='noreferrer';a.target='_blank';a.textContent='المعاملة';li.append(a);}list.append(li);}
-async function refresh(){
- if(!/^[a-f0-9]{64}$/.test(token)){$('status').textContent='افتح رابط الصفقة الخاص من تيليجرام.';return;}
- try{
-  const r=await fetch('/api/position',{headers:{authorization:'Bearer '+token},cache:'no-store'});
-  if(r.status===403){for(const id of ['qty','pnl','mint','mine','dots','flow','name'])$(id).replaceChildren();$('status').textContent='الرابط غير صالح أو انتهت المتابعة.';return;}
-  if(!r.ok)throw Error();const d=await r.json();
-  $('name').textContent=d.market?.symbol?'صفقتي · '+d.market.symbol:'صفقتي';$('mint').textContent=d.mint;
-  $('status').textContent='آخر تحديث '+new Date(d.at).toLocaleTimeString('ar',{timeZone:'Asia/Jerusalem'})+' بتوقيت القدس';
-  $('qty').textContent=d.balance==null?'غير متاح':fmt(d.balance);
-  $('pnl').textContent=d.pnl?(d.pnl.value>0?'+':'')+fmt(d.pnl.value)+' '+d.pnl.unit:'بيانات غير كافية';
-  $('mine').replaceChildren();for(const x of d.fills.slice().reverse())row($('mine'),x.side,fmt(Math.abs(x.cash))+' '+x.unit+' · '+fmt(Math.abs(x.qty))+' وحدة',x.sig);
-  $('flow').replaceChildren();$('dots').replaceChildren();const trades=d.market?.trades;
-  if(!trades?.length)$('flow').textContent=trades?'لا توجد صفقات مرصودة.':'سجل السوق غير متاح حاليًا.';
-  const seen=new Set();
-  for(const t of (trades||[]).slice(0,80)){const short=t.wallet.slice(0,4)+'…'+t.wallet.slice(-4);row($('flow'),t.side,short+(t.usd!=null?' · $'+fmt(t.usd):'')+' · '+new Date(t.time).toLocaleTimeString(),t.sig);
-   if(!seen.has(t.wallet)&&seen.size<12){seen.add(t.wallet);const dot=document.createElement('span');dot.className=t.side;dot.textContent=t.wallet.slice(0,5);dot.title=short;$('dots').append(dot);}
-  }
- }catch{$('status').textContent='تعذّر التحديث. الأرقام الظاهرة تخص آخر قراءة ناجحة.';}
- setTimeout(refresh,15000);
-}refresh();
-</script></html>
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Holders Radar</title><link rel="stylesheet" href="/orbit.css"><script type="module" src="/orbit.js"></script></head><body>
+<header><b lang="en" dir="ltr"><i>◉</i> Holders Radar</b><nav><a href="/demo" data-en="Demo tools">أدوات المحاكاة</a><button id="lang">English</button></nav></header>
+<main><div class="heading"><div><small id="mode"></small><h1 id="symbol">—</h1></div><a href="/telegram" class="telegram" data-en="Telegram ↗">تيليجرام ↗</a></div>
+<div class="desk"><section class="map"><div class="bar"><h2 data-en="Ownership map">خريطة الملكية</h2><button id="pause"></button></div><div id="sky"><div class="rings"></div><div id="orbs"></div></div><div class="caption"><span id="detail" aria-live="polite"></span><span data-en="Bubble area ∝ holding">مساحة الفقاعة تتناسب مع الملكية</span></div></section>
+<aside><article class="result"><small data-en="My estimated P&amp;L">ربحي أو خسارتي المقدّرة</small><strong id="pnl">—</strong><span id="status" role="status"></span></article><article><div class="stat"><small data-en="My token balance">رصيدي من العملة</small><b id="qty">—</b></div><div class="stat"><small data-en="Holders">عدد المالكين</small><b id="count">—</b></div><div class="stat"><small data-en="Market cap">القيمة السوقية</small><b id="cap">—</b></div></article></aside></div>
+<section class="activity"><div class="bar"><h2 data-en="Activity">الحركة</h2><div><button id="flow" data-en="Market">السوق</button> <button id="mine" data-en="My trades">صفقاتي</button></div></div><div id="rows"></div></section></main></body></html>

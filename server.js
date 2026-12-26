@@ -54,13 +54,13 @@ const server=http.createServer(async(req,res)=>{
     try{const url=await botLink();if(url){res.writeHead(302,{location:url,'cache-control':'no-store'});return res.end();}}catch{}
     return send(503,'ربط تيليجرام غير متاح حاليًا.','text/plain');
   }
-  if(path==='/position'){
+  if(path==='/position'||path==='/'){
     res.setHeader('referrer-policy','no-referrer');res.setHeader('cache-control','no-store');
     return send(200,await readFile(new URL('./position.html',import.meta.url)),'text/html');
   }
-  if(path==='/demo-model.js'||path==='/demo-ui.js'||path==='/demo.css')return send(200,await readFile(new URL('.'+path,import.meta.url)),path.endsWith('.css')?'text/css':'text/javascript');
-  if(path==='/public'||(path==='/'&&new URL(req.url,'http://localhost').searchParams.has('mint')))return send(200,await readFile(new URL('./index.html',import.meta.url)),'text/html');
-  if(path==='/demo'||path==='/')return send(200,await readFile(new URL('./demo.html',import.meta.url)),'text/html');
+  if(path==='/orbit.js'||path==='/orbit.css'||path==='/demo-model.js'||path==='/demo-ui.js'||path==='/demo.css')return send(200,await readFile(new URL('.'+path,import.meta.url)),path.endsWith('.css')?'text/css':'text/javascript');
+  if(path==='/public')return send(200,await readFile(new URL('./index.html',import.meta.url)),'text/html');
+  if(path==='/demo')return send(200,await readFile(new URL('./demo.html',import.meta.url)),'text/html');
   if(path==='/me'||path.startsWith('/api/pnl/')||path.startsWith('/api/room/'))return send(404,JSON.stringify({error:'غير متاح'}));
   if(path.startsWith('/api/')){
   const ip=req.headers['x-forwarded-for']?.split(',').pop().trim()||req.socket.remoteAddress;
