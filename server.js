@@ -1,3 +1,4 @@
+import {watcher, rpcClient, market, profit, address} from './live-watch.js';
 import {demoBot} from './demo-bot.js';
 import http from 'node:http';
 import {readFile} from 'node:fs/promises';
@@ -17,9 +18,46 @@ function get(mint){
   cache.set(mint,{at:Date.now(),p});p.catch(()=>cache.delete(mint));
   return p;
 }
+const base=process.env.RENDER_EXTERNAL_URL||PUBLIC_URL;
+const rpc=rpcClient(key);
+const telegram=async(method,body={})=>{
+  const res=await fetch('https://api.telegram.org/bot'+bot+'/'+method,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(40000)});
+  const j=await res.json();if(!j.ok)throw Error('Telegram unavailable');return j.result;
+};
+const live=watcher(db,rpc,base,(chat,text)=>telegram('sendMessage',{chat_id:chat,text,disable_web_page_preview:true}));
+let botName, botLookup;
+async function botLink(){
+  if(!bot)return null;
+  if(!botName){
+    botLookup??=telegram('getMe').then(x=>{if(/^[a-zA-Z0-9_]+$/.test(x.username))botName=x.username;}).finally(()=>{botLookup=null;});
+    await botLookup;
+  }
+  return botName?'https://t.me/'+botName+'?start=watch':null;
+}
+const recentRooms=new Map();
+setInterval(()=>{for(const [ticket,entry] of recentRooms)if(Date.now()-entry.at>30000)recentRooms.delete(ticket);},60000);
+async function position(ticket){
+  const room=live.room(ticket);if(!room)return null;
+  const cached=recentRooms.get(ticket);if(cached&&Date.now()-cached.at<12000)return cached.data;
+  const data=(async()=>{
+    const [quote,held]=await Promise.allSettled([market(room.mint),rpc('getTokenAccountsByOwner',[room.wallet,{mint:room.mint},{encoding:'jsonParsed',commitment:'confirmed'}])]);
+    const balance=held.status==='fulfilled'?held.value.value.reduce((sum,a)=>sum+Number(a.account.data.parsed.info.tokenAmount.uiAmountString),0):null;
+    const q=quote.status==='fulfilled'?quote.value:null;
+    return {...room,fills:room.fills.slice(-50),balance,market:q,pnl:profit(room.fills,balance,q),at:Date.now()};
+  })();
+  recentRooms.set(ticket,{at:Date.now(),data});return data;
+}
 const server=http.createServer(async(req,res)=>{
   const send=(code,body,type='application/json')=>{res.writeHead(code,{'content-type':type+';charset=utf-8','x-content-type-options':'nosniff'});res.end(body)};
   const path=req.url.split('?')[0];
+  if(path==='/telegram'){
+    try{const url=await botLink();if(url){res.writeHead(302,{location:url,'cache-control':'no-store'});return res.end();}}catch{}
+    return send(503,'ربط تيليجرام غير متاح حاليًا.','text/plain');
+  }
+  if(path==='/position'){
+    res.setHeader('referrer-policy','no-referrer');res.setHeader('cache-control','no-store');
+    return send(200,await readFile(new URL('./position.html',import.meta.url)),'text/html');
+  }
   if(path==='/demo-model.js'||path==='/demo-ui.js'||path==='/demo.css')return send(200,await readFile(new URL('.'+path,import.meta.url)),path.endsWith('.css')?'text/css':'text/javascript');
   if(path==='/public'||(path==='/'&&new URL(req.url,'http://localhost').searchParams.has('mint')))return send(200,await readFile(new URL('./index.html',import.meta.url)),'text/html');
   if(path==='/demo'||path==='/')return send(200,await readFile(new URL('./demo.html',import.meta.url)),'text/html');
@@ -28,6 +66,12 @@ const server=http.createServer(async(req,res)=>{
   const ip=req.headers['x-forwarded-for']?.split(',').pop().trim()||req.socket.remoteAddress;
   hits.set(ip,(hits.get(ip)||0)+1);
   if(hits.get(ip)>30)return send(429,'{"error":"طلبات كثيرة، انتظر دقيقة"}');
+  }
+  if(path==='/api/position'){
+    res.setHeader('cache-control','no-store');res.setHeader('referrer-policy','no-referrer');
+    const ticket=/^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization||'')?.[1];
+    try{const result=ticket&&await position(ticket);return result?send(200,JSON.stringify(result)):send(403,'{}');}
+    catch{return send(503,'{}');}
   }
   const m=path.match(/^\/api\/token\/(\w+)$/);
   if(!m||!isMint(m[1]))return send(404,'{"error":"عنوان غير صالح"}');
@@ -39,7 +83,7 @@ const server=http.createServer(async(req,res)=>{
   }catch(e){console.error(e.message);send(502,'{"error":"تعذّر جلب البيانات من المصدر. تحقق من العنوان وأعد المحاولة"}')}
 });
 server.listen(Number(PORT),()=>console.log('http://localhost:'+server.address().port));
-const handleDemo=demoBot(db,PUBLIC_URL);
+const handleDemo=demoBot(db,base);
 async function poll(offset=0){
   try{
     const api=`https://api.telegram.org/bot${bot}/`;
@@ -51,6 +95,24 @@ async function poll(offset=0){
         const r=await fetch(api+method,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
         if(!(await r.json()).ok)throw Error('Telegram request failed');
       };
+      const message=u.message;
+      if(message?.chat.type==='private'&&message.chat.id===message.from?.id){
+        const text=(message.text||'').trim();
+        const chat=String(message.chat.id);
+        if(text==='/start watch'||text==='/watch'||text==='/start'){
+          await telegram('sendMessage',{chat_id:chat,text:'لمتابعة صفقاتك أرسل /watch ثم مسافة وعنوان محفظتك العام في Pump.fun. للأوامر التجريبية /demo. لإيقاف المتابعة وإبطال الروابط /unwatch. لا ترسل مفتاحًا أو عبارة استرداد.'});
+          continue;
+        }
+        if(text==='/unwatch'){
+          live.unlink(chat);await telegram('sendMessage',{chat_id:chat,text:'تم إيقاف المتابعة وإبطال روابط صفقاتك.'});continue;
+        }
+        if(text.startsWith('/watch ')){
+          const wallet=text.slice(7).trim();
+          if(!address(wallet)){await telegram('sendMessage',{chat_id:chat,text:'أرسل عنوان سولانا العام فقط مع /watch.'});continue;}
+          try{await live.link(chat,wallet);}catch{await telegram('sendMessage',{chat_id:chat,text:'تعذّر تفعيل المتابعة من مصدر سولانا الآن. أعد أمر الربط لاحقًا.'});continue;}
+          await telegram('sendMessage',{chat_id:chat,text:'المتابعة مفعّلة. عند رصد شراء جديد من هذه المحفظة على Pump.fun أو PumpSwap سأرسل رابط صفقتك.'});continue;
+        }
+      }
       if(await handleDemo(u,call)!==false)continue;
       const msg=u.message;if(!msg?.text)continue;
       if(msg.text==='/id'){await fetch(api+'sendMessage',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({chat_id:msg.chat.id,text:'رقم محادثتك: '+msg.chat.id})});continue}
@@ -61,5 +123,5 @@ async function poll(offset=0){
     setImmediate(poll,offset);
   }catch(e){console.error('bot:',e.message);setTimeout(poll,5000,offset)}
 }
-if(bot)poll();
+if(bot){poll();setInterval(()=>live.tick().catch(()=>console.warn('Wallet scan delayed')),15000);}
 

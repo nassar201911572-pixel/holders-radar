@@ -46,6 +46,7 @@ function paint(){
   $('roomTitle').textContent=t('محاكي البوت','Bot simulator');
   $('feedTitle').textContent=t('حركة الحَمَلة','Holder activity');
   $('notice').textContent=t('كل الأرصدة والأحداث هنا افتراضية.','All balances and events here are simulated.');
+  $('connect').textContent=t('متابعة محفظتي على تيليجرام','Watch my wallet on Telegram');
   $('public').textContent=t('الرادار العام','Public radar');
   $('roomText').replaceChildren(...view.lines.map(line=>Object.assign(document.createElement('p'),{textContent:line})));
   if(view.summary){

@@ -1,0 +1,130 @@
+import {randomBytes} from 'node:crypto';
+import {deltas} from './wallet.js';
+const SOL='So11111111111111111111111111111111111111112';
+const USDC='EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+const programs=new Set(['6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P','pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA']);
+export function address(s){
+  if(typeof s!=='string'||!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s))return false;
+  let n=0n;
+  for(const c of s)n=n*58n+BigInt('123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'.indexOf(c));
+  return s.match(/^1*/)[0].length+(n?Math.ceil(n.toString(16).length/2):0)===32;
+}
+// Require an actual Pump buy/sell instruction in its own log frame and the watched signer.
+export function fill(tx,wallet){
+  if(!tx?.meta||tx.meta.err||!tx.transaction.message.accountKeys.some(k=>k.pubkey===wallet&&k.signer))return null;
+  const stack=[],sides=new Set();
+  for(const line of tx.meta.logMessages||[]){
+    const enter=line.match(/^Program (\w+) invoke \[(\d+)\]/);
+    if(enter){stack.length=Number(enter[2])-1;stack.push(enter[1]);continue;}
+    if(/^Program \w+ (success|failed)/.test(line)){stack.pop();continue;}
+    const ix=line.match(/^Program log: Instruction: (Buy(?:Exact\w+)?|Sell)$/);
+    if(ix&&programs.has(stack.at(-1)))sides.add(ix[1]==='Sell'?'sell':'buy');
+  }
+  if(sides.size!==1)return null;
+  const d=deltas(tx,wallet), tokens=Object.entries(d.tokens).filter(([,v])=>v!==0);
+  if(tokens.length!==1)return null;
+  const [mint,qty]=tokens[0],side=[...sides][0],cash=d.usdc||d.sol;
+  if(!address(mint)||!Number.isFinite(cash)||!Number.isFinite(qty)||!(side==='buy'?qty>0&&cash<0:qty<0&&cash>0))return null;
+  return {mint,qty,cash,unit:d.usdc?'USDC':'SOL',side,time:tx.blockTime};
+}
+async function json(url,options){
+  const r=await fetch(url,{...options,signal:AbortSignal.timeout(12000)});
+  if(!r.ok)throw Error('Source unavailable');
+  return r.json();
+}
+export function rpcClient(key){
+  return async(method,params)=>{
+    const url=key?'https://mainnet.helius-rpc.com/?api-key='+encodeURIComponent(key):'https://api.mainnet-beta.solana.com';
+    const data=await json(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
+    if(data.error||data.result==null)throw Error('RPC unavailable');
+    return data.result;
+  };
+}
+export function watcher(db,rpc,base,notify){
+  db.exec(`CREATE TABLE IF NOT EXISTS watch_users(chat TEXT PRIMARY KEY,wallet TEXT NOT NULL,cursor TEXT,epoch TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS watch_rooms(ticket TEXT PRIMARY KEY,epoch TEXT NOT NULL,mint TEXT NOT NULL,UNIQUE(epoch,mint));
+  CREATE TABLE IF NOT EXISTS watch_fills(epoch TEXT,sig TEXT,mint TEXT,qty REAL,cash REAL,unit TEXT,side TEXT,time INTEGER,sent INTEGER DEFAULT 0,PRIMARY KEY(epoch,sig));`);
+  const sql=s=>db.prepare(s);
+  function clear(chat){
+    const old=sql('SELECT epoch FROM watch_users WHERE chat=?').get(chat);
+    if(old){
+      sql('DELETE FROM watch_rooms WHERE epoch=?').run(old.epoch);
+      sql('DELETE FROM watch_fills WHERE epoch=?').run(old.epoch);
+      sql('DELETE FROM watch_users WHERE chat=?').run(chat);
+    }
+  }
+  function atomic(fn){db.exec('BEGIN');try{fn();db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}}
+  async function link(chat,wallet){
+    if(!address(wallet))throw Error('invalid address');
+    const current=sql('SELECT wallet FROM watch_users WHERE chat=?').get(chat);
+    if(current?.wallet===wallet)return;
+    const list=await rpc('getSignaturesForAddress',[wallet,{limit:1,commitment:'confirmed'}]);
+    atomic(()=>{clear(chat);sql('INSERT INTO watch_users VALUES(?,?,?,?)').run(chat,wallet,list[0]?.signature??null,randomBytes(16).toString('hex'));});
+  }
+  async function scan(u){
+    let before;
+    const fresh=[];
+    do{
+      const batch=await rpc('getSignaturesForAddress',[u.wallet,{limit:100,commitment:'confirmed',...(u.cursor&&{until:u.cursor}),...(before&&{before})}]);
+      fresh.push(...batch);
+      if(batch.length<100)break;
+      before=batch.at(-1).signature;
+    }while(true);
+    for(const item of fresh.reverse()){
+      if(!sql('SELECT 1 FROM watch_users WHERE epoch=?').get(u.epoch))return;
+      const x=item.err?null:fill(await rpc('getTransaction',[item.signature,{encoding:'jsonParsed',maxSupportedTransactionVersion:0,commitment:'confirmed'}]),u.wallet);
+      atomic(()=>{
+        if(!sql('SELECT 1 FROM watch_users WHERE epoch=?').get(u.epoch))return;
+        if(x){
+          if(x.side==='buy')sql('INSERT OR IGNORE INTO watch_rooms VALUES(?,?,?)').run(randomBytes(32).toString('hex'),u.epoch,x.mint);
+          sql('INSERT OR IGNORE INTO watch_fills(epoch,sig,mint,qty,cash,unit,side,time) VALUES(?,?,?,?,?,?,?,?)').run(u.epoch,item.signature,x.mint,x.qty,x.cash,x.unit,x.side,x.time);
+        }
+        sql('UPDATE watch_users SET cursor=? WHERE epoch=?').run(item.signature,u.epoch);
+      });
+    }
+  }
+  async function deliver(u){
+    const rows=sql("SELECT f.*,r.ticket FROM watch_fills f JOIN watch_rooms r USING(epoch,mint) WHERE epoch=? AND sent=0 AND side='buy' ORDER BY f.rowid").all(u.epoch);
+    for(const x of rows){
+      if(!sql('SELECT 1 FROM watch_users WHERE epoch=?').get(u.epoch))return;
+      await notify(u.chat,'🟢 رُصد شراء على Pump.fun / PumpSwap\n'+x.mint+'\nصافي المدفوع '+Math.abs(x.cash).toPrecision(5)+' '+x.unit+'\nرابط صفقتك الخاص (احتفظ به لنفسك):\n'+new URL('/position',base).href+'#'+x.ticket);
+      sql('UPDATE watch_fills SET sent=1 WHERE epoch=? AND sig=?').run(u.epoch,x.sig);
+    }
+  }
+  let busy=false;
+  async function tick(){
+    if(busy)return;busy=true;
+    try{
+      for(const u of sql('SELECT * FROM watch_users').all()){
+        try{await scan(u);}catch{console.warn('Wallet scan delayed');}
+        try{await deliver(u);}catch{console.warn('Wallet alert pending');}
+      }
+    }finally{busy=false;}
+  }
+  function room(ticket){
+    if(!/^[a-f0-9]{64}$/.test(ticket))return null;
+    const r=sql('SELECT wallet,mint,epoch FROM watch_rooms JOIN watch_users USING(epoch) WHERE ticket=?').get(ticket);
+    if(!r)return null;
+    return {wallet:r.wallet,mint:r.mint,fills:sql('SELECT sig,side,qty,cash,unit,time FROM watch_fills WHERE epoch=? AND mint=? ORDER BY rowid').all(r.epoch,r.mint)};
+  }
+  return {link,unlink:chat=>atomic(()=>clear(chat)),tick,room};
+}
+export async function market(mint){
+  const pairs=await json('https://api.dexscreener.com/token-pairs/v1/solana/'+mint);
+  const pair=pairs.filter(p=>p.baseToken?.address===mint&&address(p.pairAddress)).sort((a,b)=>(b.volume?.h1||0)-(a.volume?.h1||0))[0];
+  if(!pair)return null;
+  let trades=null;
+  try{
+    const feed=await json('https://api.geckoterminal.com/api/v2/networks/solana/pools/'+pair.pairAddress+'/trades');
+    trades=feed.data.map(({attributes:a})=>({side:a.to_token_address===mint?'buy':a.from_token_address===mint?'sell':null,wallet:a.tx_from_address,usd:a.volume_in_usd,time:a.block_timestamp,sig:a.tx_hash})).filter(t=>t.side&&address(t.wallet));
+  }catch{}
+  return {symbol:pair.baseToken.symbol,pair:pair.pairAddress,usd:Number(pair.priceUsd)||null,sol:pair.quoteToken.address===SOL?Number(pair.priceNative)||null:null,usdc:pair.quoteToken.address===USDC?Number(pair.priceNative)||null:null,trades,at:Date.now()};
+}
+export function profit(fills,balance,quote){
+  const qty=fills.reduce((sum,x)=>sum+x.qty,0);
+  const unit=fills[0]?.unit;
+  if(balance==null||!unit||fills.some(x=>x.unit!==unit)||Math.abs(qty-balance)>Math.max(1e-9,Math.abs(balance)*1e-10))return null;
+  const price=unit==='SOL'?quote?.sol:quote?.usdc;
+  if(balance>0&&!(price>0))return null;
+  return {unit,value:fills.reduce((sum,x)=>sum+x.cash,0)+balance*(price||0)};
+}
