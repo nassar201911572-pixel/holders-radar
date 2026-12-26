@@ -1,0 +1,63 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>طابتي</title>
+<style>
+:root{color-scheme:dark}body{margin:0 auto;max-width:640px;background:#070a14;color:#eef2ff;font:14px system-ui;padding:calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom))}
+#stage{position:relative;width:100%;aspect-ratio:4/5;border:1px solid #27345c;border-radius:24px;background:radial-gradient(#ffffff12 1px,#0000 1px) 0 0/24px 24px}
+header,.cards{display:flex;gap:10px;justify-content:space-between;margin:10px 0}header b{font-size:22px;direction:ltr}header small,.cards small{display:block;color:#8b96b8}
+.cards div{flex:1;background:#0e1426;border-radius:18px;padding:14px}.cards b{display:block;font-size:26px;direction:ltr;text-align:right}
+.tag{position:absolute;transform:translate(-50%,-50%);background:#0e1426;border:1px solid #27345c;border-radius:20px;padding:1px 8px;font-size:11px;direction:ltr;pointer-events:none;z-index:2;white-space:nowrap}
+.b{position:absolute;border:0;transition:left .4s,top .4s;border-radius:50%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;font:700 11px system-ui;direction:ltr;padding:0;overflow:hidden}
+.me{font-size:20px;box-shadow:0 0 0 4px #4fd8e8,0 0 30px #4fd8e855}p{color:#8b96b8;text-align:center;overflow-wrap:anywhere}
+</style>
+<p id="st">جارٍ التحميل… أول مرة ممكن تاخد دقيقة.</p><header id="head"></header><div id="stage"></div><p id="pick">المس طابة لتفاصيلها</p>
+<div class="cards" id="cards"></div><p>الإطار السماوي: أنت. البنفسجي: وصلته توكنات بدون شراء. الحجم: قديش بملك. «in»: قديش حط. أخضر: ربحان. أحمر: خسران. رمادي: غير معروف. تظهر أنت وأكبر 15 محفظة، بدون مجمّعات السيولة المعروفة. الأرقام تقريبية بسعر SOL الحالي.</p>
+<script>
+const $=s=>document.querySelector(s),mint=new URLSearchParams(location.search).get('mint');
+const usd=v=>v==null?'؟':(v<0?'-$':'+$')+Math.abs(v).toFixed(2);
+function ball(d,x,y,size,name){
+  const b=document.createElement('button');b.className='b'+(name?' me':'');
+  const color=d.free?'#6d5bd0':d.pnl==null?'#4b5563':d.pnl>=0?'#15803d':'#b91c1c';
+  b.style.cssText=`left:${x}%;top:${y/1.25}%;width:${size}%;aspect-ratio:1;background:radial-gradient(circle at 30% 25%,#fff8,${color} 45%,#111)`;
+  for(const t of [name,size>12?usd(d.pnl):'',size>20&&d.pct!=null?d.pct.toFixed(1)+'%':''])if(t){const s=document.createElement('span');s.textContent=t;b.append(s)}
+  b.onclick=()=>$('#pick').textContent=`${name||d.owner}: حط ${d.put==null?'؟':'$'+d.put.toFixed(2)} · ${usd(d.pnl)} · يملك ${d.pct??'؟'}%`;
+  $('#stage').append(b);
+  if(size>12&&d.put!=null){const t=document.createElement('span');t.className='tag';t.textContent='in $'+d.put.toFixed(0);t.style.cssText=`left:${x}%;top:${(y-size/2)/1.25}%`;$('#stage').append(t)}
+}
+function box(label,value,sub){
+  const d=document.createElement('div');
+  for(const[tag,t]of[['small',label],['b',value],['small',sub]]){const e=document.createElement(tag);e.textContent=t;d.append(e)}
+  return d;
+}
+// مساحة تقريبية حسب الملكية، وكل طابة جديدة تلزق بأقرب مكان فاضي حول طابتي
+function draw(d){
+  $('#stage').replaceChildren();
+  const size=p=>Math.max(8,Math.min(40,Math.sqrt(p||0)*6));
+  const mine=Math.max(34,size(d.me.pct)),placed=[{x:50,y:62,r:mine/2}];
+  ball(d.me,50,62,mine,'أنا');
+  for(const o of d.others){
+    const r=size(o.pct)/2;
+    search:for(let dist=placed[0].r+r;dist<80;dist+=2)for(let i=0;i<36;i++){
+      const a=i*Math.PI/18-1.57,x=50+Math.cos(a)*dist,y=62+Math.sin(a)*dist;
+      if(x<r||x>100-r||y<r+4||y>125-r||placed.some(q=>Math.hypot(q.x-x,q.y-y)<q.r+r+.5))continue;
+      placed.push({x,y,r});ball(o,x,y,r*2);break search;
+    }
+  }
+}
+async function load(){
+  if(document.hidden)return;
+  try{
+    const r=await fetch('/api/room/'+encodeURIComponent(mint)),d=await r.json();
+    if(!r.ok||!d.me)throw 0;
+    $('#st').textContent='';
+    const title=document.createElement('div'),b=document.createElement('b'),n=document.createElement('small');
+    b.textContent='$'+d.symbol;n.textContent=d.name||'';title.append(b,n);
+    const stat=(l,v)=>{const e=document.createElement('div'),s=document.createElement('small');s.textContent=l;e.append(s,v);return e};
+    $('#head').replaceChildren(title,stat('القيمة السوقية',d.mc?'$'+Math.round(d.mc).toLocaleString('en'):'؟'),stat('المحافظ',String(d.holders)));
+    draw(d);
+    const known=d.others.filter(o=>o.pnl!=null),sum=k=>known.reduce((t,o)=>t+o[k],0);
+    $('#cards').replaceChildren(box('أنا',usd(d.me.pnl),'حطيت $'+d.me.put.toFixed(2)),
+      box('ربح/خسارة الباقين',known.length?usd(sum('pnl')):'؟',known.length?`حطوا $${sum('put').toFixed(0)} · ${known.length} من ${d.others.length} محسوبين`:'لسا ما في بيانات'));
+  }catch{$('#st').textContent='لا توجد بيانات حاليًا لهذه العملة بمحفظتك. بنحاول مرة تانية.'}
+}
+if(mint){load();setInterval(load,30000)}else $('#st').textContent='افتح الرابط من البوت.';
+</script></html>
