@@ -16,19 +16,24 @@ form{display:flex;gap:7px;margin-bottom:12px}input,button{font:inherit;color:inh
 p{font-size:12px;color:var(--mute);overflow-wrap:anywhere}.info{margin:15px 3px}.empty{position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:18px;color:var(--mute);font-size:13px}
 @media(min-width:700px){dl{grid-template-columns:repeat(4,minmax(0,1fr))}#stage{aspect-ratio:auto;height:500px}}
 @media(max-width:360px){.panel{padding:10px}.brand::after{display:none}}
+.bubble{transition:left .55s ease,top .55s ease,width .55s ease,opacity .38s ease,transform .38s ease}
+.bubble.appearing{animation:appear .4s ease-out both}
+.bubble.leaving{animation:none;opacity:0;transform:translate(-50%,-50%) scale(.75);pointer-events:none}
+@keyframes appear{from{opacity:0;transform:translate(-50%,-50%) scale(.75)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
+@media(prefers-reduced-motion:reduce){.bubble{animation:none!important;transition:none!important}}
 </style>
 <header class="brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><circle cx="16" cy="16" r="13" stroke="#a9c4ff" opacity=".35"/><circle cx="16" cy="16" r="8" stroke="#a9c4ff" opacity=".55"/><path d="M16 16L25 7" stroke="#a9c4ff" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="16" r="3" fill="#a9c4ff"/></svg></span><div><h1>Holders Radar</h1><p>لوحة عرض البيانات العامة</p></div></header>
 <form><input id="mint" placeholder="Token mint address" aria-label="عنوان العملة" autocomplete="off"><button>اعرض</button></form>
 <p id="status" role="status" aria-live="polite">أدخل عنوان عملة على Solana.</p>
 <section class="panel" aria-labelledby="map-title"><div class="panel-head"><div class="token-head"><span class="token-icon" aria-hidden="true"></span><div><h2 id="map-title" class="token-name">خريطة المحافظ</h2><div class="token-sub">توزيع الملكية العامة</div></div></div></div><div id="stage" aria-label="خريطة توزيع الملكية"><div class="empty">أدخل عنوان التوكن لعرض خريطة الملكية.</div></div><div class="legend"><span><i class="dot"></i> محفظة</span><span><i class="dot pool"></i> مجمّع سيولة معروف</span><span>الحجم ≈ نسبة الملكية</span></div><p id="pick" aria-live="polite">المس فقاعة لعرض تفاصيل الملكية.</p></section>
 <h2 class="section-title">ملخص البيانات</h2><dl id="stats"></dl>
-<p class="info">مساحة الفقاعة تقريباً بنسبة الملكية (الصغيرة جداً مكبّرة لتظهر)، وتُعرض حتى 100 محفظة حسب البيانات والمساحة. البرتقالي: مجمّع سيولة تم التعرف عليه. قد تبقى مجمّعات ومنصات غير معلَّمة وتدخل في التركز. المالك الواحد قد يملك عدة محافظ. أعداد الشراء والبيع عمليات (لا أشخاص) من DexScreener، والملكية من Helius. ليست نصيحة مالية. لا نطلب مفاتيح أو عبارات استرداد.</p>
+<p class="info">مساحة الفقاعة تقريباً بنسبة الملكية (الصغيرة جداً مكبّرة لتظهر)، وتُعرض حتى 100 محفظة حسب البيانات والمساحة. حركة الفقاعات بين تحديثات الخريطة لا تعني شراءً أو بيعاً مؤكداً؛ قد تتغير القائمة بسبب ترتيب المحافظ أو اكتمال البيانات. البرتقالي: مجمّع سيولة تم التعرف عليه. قد تبقى مجمّعات ومنصات غير معلَّمة وتدخل في التركز. المالك الواحد قد يملك عدة محافظ. أعداد الشراء والبيع عمليات (لا أشخاص) من DexScreener، والملكية من Helius. ليست نصيحة مالية. لا نطلب مفاتيح أو عبارات استرداد.</p>
 <script type="module">
 const $=s=>document.querySelector(s),stage=$('#stage');
 let timer,current='',selected=null,lastList=[];
 function draw(list){
-  lastList=list;stage.replaceChildren();
-  if(!list.length){const empty=document.createElement('div');empty.className='empty';empty.textContent='لا توجد بيانات ملكية معروضة.';stage.append(empty);return}
+  lastList=list;
+  if(!list.length){stage.replaceChildren();const empty=document.createElement('div');empty.className='empty';empty.textContent='لا توجد بيانات ملكية معروضة.';stage.append(empty);return}
   const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;
   const valid=list.filter(x=>Number.isFinite(Number(x.pct))&&Number(x.pct)>=0);
   const max=Math.max(0.001,...valid.map(x=>Number(x.pct)));
@@ -49,11 +54,21 @@ function draw(list){
     }
     if(placed.length===valid.length)break;
   }
+  stage.querySelectorAll('.empty').forEach(el=>el.remove());
+  const existing=new Map([...stage.querySelectorAll('.bubble')].map(el=>[el.dataset.owner,el]));
+  const retained=new Set(placed.map(p=>p.d.owner));
+  for(const [owner,el] of existing){
+    if(retained.has(owner))continue;
+    el.classList.add('leaving');el.disabled=true;
+    setTimeout(()=>{if(el.classList.contains('leaving'))el.remove()},420);
+  }
   for(const {d,x,y,r} of placed){
-    const b=document.createElement('button');b.type='button';b.className='bubble'+(d.pool?' pool':'')+(selected===d.owner?' selected':'');b.style.left=x+'px';b.style.top=y+'px';b.style.width=2*r+'px';b.setAttribute('aria-label',d.owner+' — '+d.pct+'%');
+    let b=existing.get(d.owner);const fresh=!b;
+    if(fresh){b=document.createElement('button');b.type='button';b.dataset.owner=d.owner;stage.append(b)}
+    b.disabled=false;b.className='bubble'+(d.pool?' pool':'')+(selected===d.owner?' selected':'')+(fresh?' appearing':'');
+    b.style.left=x+'px';b.style.top=y+'px';b.style.width=2*r+'px';b.setAttribute('aria-label',d.owner+' — '+d.pct+'%');b.replaceChildren();
     if(r>=27){const t=document.createElement('span');t.textContent=Number(d.pct).toFixed(1)+'%';b.append(t)}
     b.onclick=()=>{selected=d.owner;stage.querySelectorAll('.selected').forEach(el=>el.classList.remove('selected'));b.classList.add('selected');$('#pick').textContent=d.owner+' — '+d.pct+'%'+(d.pool?' (مجمّع سيولة)':'')};
-    stage.append(b);
   }
   if(placed.length<valid.length)$('#pick').textContent='المساحة لا تكفي لعرض كل الفقاعات: '+placed.length+' من '+valid.length+'.';
 }
