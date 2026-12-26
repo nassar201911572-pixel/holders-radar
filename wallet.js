@@ -23,7 +23,7 @@ export function createWallet({key,wallet,f=fetch}){
   const known=new Map(),txs=new Map(),cache=new Map();
   const getTx=async sig=>{
     if(txs.has(sig))return txs.get(sig);
-    const t=await rpc('getTransaction',[sig,{encoding:'jsonParsed',maxSupportedTransactionVersion:0,commitment:'confirmed'}]);
+    const t=await rpc('getTransaction',[sig,{encoding:'jsonParsed',maxSupportedTransactionVersion:1,commitment:'confirmed'}]);
     if(!t)throw Error('tx not ready');
     if(txs.size>500)txs.clear();
     txs.set(sig,t);return t};

@@ -112,7 +112,7 @@ async function poll(offset=0){
           try{
             await live.recover(chat,wallet);
             await live.tick();
-            await telegram('sendMessage',{chat_id:chat,text:'اكتمل فحص أحدث 50 معاملة ضمن آخر ساعة. المتابعة مفعّلة والتنبيهات السابقة لا تتكرر.'});
+            await telegram('sendMessage',{chat_id:chat,text:'اكتمل فحص أحدث 50 معاملة ضمن آخر 24 ساعة. المتابعة مفعّلة والتنبيهات السابقة لا تتكرر.'});
           }catch{await telegram('sendMessage',{chat_id:chat,text:'تعذّر إكمال الاسترجاع الآن. أعد نفس الأمر لاحقاً.'});}
           continue;
         }

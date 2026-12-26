@@ -69,7 +69,7 @@ export function watcher(db,rpc,base,notify){
   }
   async function processItem(u,item,advanceCursor){
       if(!sql('SELECT 1 FROM watch_users WHERE epoch=?').get(u.epoch))return;
-      const x=item.err?null:fill(await rpc('getTransaction',[item.signature,{encoding:'jsonParsed',maxSupportedTransactionVersion:0,commitment:'confirmed'}]),u.wallet);
+      const x=item.err?null:fill(await rpc('getTransaction',[item.signature,{encoding:'jsonParsed',maxSupportedTransactionVersion:1,commitment:'confirmed'}]),u.wallet);
       atomic(()=>{
         if(!sql('SELECT 1 FROM watch_users WHERE epoch=?').get(u.epoch))return;
         if(x){
@@ -95,7 +95,7 @@ export function watcher(db,rpc,base,notify){
     const u=sql('SELECT * FROM watch_users WHERE chat=? AND wallet=?').get(chat,wallet);
     if(!u)throw Error('Subscription changed');
     const recent=await rpc('getSignaturesForAddress',[wallet,{limit:50,commitment:'confirmed'}]);
-    const cutoff=Math.floor(Date.now()/1000)-3600;
+    const cutoff=Math.floor(Date.now()/1000)-86400;
     for(const item of recent.reverse()){
       if(item.blockTime>=cutoff)await processItem(u,item,false);
     }

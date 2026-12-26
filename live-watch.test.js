@@ -29,8 +29,11 @@ test('new purchases only, retries delivery, isolates private links, restores cur
 });
 test('recovery replays recent buy without repeating the alert',async()=>{
  const db=new DatabaseSync(':memory:');
- const record={signature:'recent',blockTime:Math.floor(Date.now()/1000)};
- const rpc=async(method,[,opts])=>method==='getTransaction'?tx:opts.until?[]:[record];
+ const record={signature:'recent',blockTime:Math.floor(Date.now()/1000)-5*3600};
+ const rpc=async(method,[,opts])=>{
+  if(method==='getTransaction'){assert.equal(opts.maxSupportedTransactionVersion,1);return tx;}
+  return opts.until?[]:[record];
+ };
  const alerts=[];
  const w=watcher(db,rpc,'https://example.com',async(_,text)=>alerts.push(text));
  for(let i=0;i<2;i++){await w.recover('1',wallet);await w.tick();}
