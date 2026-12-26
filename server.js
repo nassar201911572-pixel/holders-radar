@@ -1,3 +1,4 @@
+import {demoBot} from './demo-bot.js';
 import http from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {DatabaseSync} from 'node:sqlite';
@@ -19,8 +20,9 @@ function get(mint){
 const server=http.createServer(async(req,res)=>{
   const send=(code,body,type='application/json')=>{res.writeHead(code,{'content-type':type+';charset=utf-8','x-content-type-options':'nosniff'});res.end(body)};
   const path=req.url.split('?')[0];
-  if(path==='/')return send(200,await readFile(new URL('./index.html',import.meta.url)),'text/html');
-  if(path==='/demo')return send(200,await readFile(new URL('./demo.html',import.meta.url)),'text/html');
+  if(path==='/demo-model.js'||path==='/demo-ui.js'||path==='/demo.css')return send(200,await readFile(new URL('.'+path,import.meta.url)),path.endsWith('.css')?'text/css':'text/javascript');
+  if(path==='/public'||(path==='/'&&new URL(req.url,'http://localhost').searchParams.has('mint')))return send(200,await readFile(new URL('./index.html',import.meta.url)),'text/html');
+  if(path==='/demo'||path==='/')return send(200,await readFile(new URL('./demo.html',import.meta.url)),'text/html');
   if(path==='/me'||path.startsWith('/api/pnl/')||path.startsWith('/api/room/'))return send(404,JSON.stringify({error:'غير متاح'}));
   if(path.startsWith('/api/')){
   const ip=req.headers['x-forwarded-for']?.split(',').pop().trim()||req.socket.remoteAddress;
@@ -37,6 +39,7 @@ const server=http.createServer(async(req,res)=>{
   }catch(e){console.error(e.message);send(502,'{"error":"تعذّر جلب البيانات من المصدر. تحقق من العنوان وأعد المحاولة"}')}
 });
 server.listen(Number(PORT),()=>console.log('http://localhost:'+server.address().port));
+const handleDemo=demoBot(db,PUBLIC_URL);
 async function poll(offset=0){
   try{
     const api=`https://api.telegram.org/bot${bot}/`;
@@ -44,9 +47,14 @@ async function poll(offset=0){
     if(!j.ok)throw Error(j.description);
     for(const u of j.result){
       offset=u.update_id+1;
+      const call=async(method,body)=>{
+        const r=await fetch(api+method,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+        if(!(await r.json()).ok)throw Error('Telegram request failed');
+      };
+      if(await handleDemo(u,call)!==false)continue;
       const msg=u.message;if(!msg?.text)continue;
       if(msg.text==='/id'){await fetch(api+'sendMessage',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({chat_id:msg.chat.id,text:'رقم محادثتك: '+msg.chat.id})});continue}
-      const mint=msg.text.split(/\s+/).find(isMint);
+      const mint=isMint(msg.text.trim())?msg.text.trim():null;
       const text=mint?`لوحة المعلومات:\n${PUBLIC_URL}/?mint=${mint}`:'أرسل عنوان العملة (mint) على Solana. لا ترسل أبداً مفتاحك الخاص أو عبارة الاسترداد.';
       await fetch(api+'sendMessage',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({chat_id:msg.chat.id,text})});
     }
