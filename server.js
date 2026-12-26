@@ -20,6 +20,7 @@ const server=http.createServer(async(req,res)=>{
   const send=(code,body,type='application/json')=>{res.writeHead(code,{'content-type':type+';charset=utf-8','x-content-type-options':'nosniff'});res.end(body)};
   const path=req.url.split('?')[0];
   if(path==='/')return send(200,await readFile(new URL('./index.html',import.meta.url)),'text/html');
+  if(path==='/demo')return send(200,await readFile(new URL('./demo.html',import.meta.url)),'text/html');
   if(path==='/me'||path.startsWith('/api/pnl/')||path.startsWith('/api/room/'))return send(404,JSON.stringify({error:'غير متاح'}));
   if(path.startsWith('/api/')){
   const ip=req.headers['x-forwarded-for']?.split(',').pop().trim()||req.socket.remoteAddress;
