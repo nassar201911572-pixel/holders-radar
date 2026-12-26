@@ -12,8 +12,36 @@ const num=(x,max=4)=>Number(x).toLocaleString('en',{maximumFractionDigits:max});
 const short=s=>s.length>12?s.slice(0,4)+'…'+s.slice(-4):s;
 const holderName=owner=>preview&&owner==='Orbit 3'?'BIG money':holderLabel(owner);
 const translations=[...document.querySelectorAll('[data-en]')].map(el=>[el,el.textContent,el.dataset.en]);
+const buyers=new Map();
+const exitTimes=new Map();
+function showBuyer(trade){
+ if(trade.side!=='buy'||!trade.wallet)return;
+ const id=trade.wallet, time=new Date(trade.time).getTime();
+ if(!Number.isFinite(time)||time<=(exitTimes.get(id)??-1))return;
+ let entry=buyers.get(id);
+ if(entry&&time<=entry.time)return;
+ if(!entry){
+  const bubble=document.createElement('span');
+  bubble.className='buyerBubble';bubble.dir='ltr';bubble.textContent=holderName(id);
+  entry={bubble};buyers.set(id,entry);
+ }
+ entry.time=time;
+ $('buyerList').prepend(entry.bubble);
+ $('buyers').hidden=false;
+}
+function removeBuyer(owner,time){
+ exitTimes.set(owner,Math.max(time,exitTimes.get(owner)??-1));
+ const entry=buyers.get(owner);
+ if(entry&&entry.time<=time){entry.bubble.remove();buyers.delete(owner);}
+ $('buyers').hidden=!buyers.size;
+}
+function clearBuyers(){
+ buyers.clear();exitTimes.clear();$('buyerList').replaceChildren();$('buyers').hidden=true;
+}
 function simulate(){
  const entries=[...amounts]; if(step%2){entries[0]-=3;entries.push(3);}
+ if(step%2)showBuyer({side:'buy',wallet:'Orbit 14',time:Date.now()});else removeBuyer('Orbit 14',Date.now());
+ showBuyer({side:'buy',wallet:'Orbit 3',time:1});
  snapshot={complete:true,holders:entries.length,marketCap:48200,bubbles:entries.map((pct,i)=>({owner:'Orbit '+(i+1),pct}))};
  data={wallet:'Orbit 3',balance:15000,market:{symbol:'ORBIT',trades:[{wallet:'Orbit 14',side:step%2?'buy':'sell',usd:1446,time:Date.now()}]},pnl:{value:32.5,unit:'USD'},fills:[{side:'buy',qty:15000,cash:-690,unit:'USD'}],at:Date.now()};
 }
@@ -21,12 +49,13 @@ let source,streamMint='',recentTrades=[],freshHoldings=new Map();
 let pulseTimer;
 function connectStream(mint){
  if(streamMint===mint)return;
- source?.close();streamMint=mint;recentTrades=[];freshHoldings.clear();
+ source?.close();clearBuyers();streamMint=mint;recentTrades=[];freshHoldings.clear();
  source=new EventSource('/api/stream/'+encodeURIComponent(mint));
  source.addEventListener('trade',e=>{
   if(denied)return;
   const trade=JSON.parse(e.data);
   if(recentTrades.some(x=>x.sig===trade.sig&&x.wallet===trade.wallet))return;
+  showBuyer(trade);
   if(Date.now()-Date.parse(trade.time)<30000){
    const pulse=$('pulse');pulse.textContent=(trade.side==='buy'?t('شراء','Buy'):t('بيع','Sell'))+' · '+holderName(trade.wallet)+' · '+num(Math.abs(trade.qty));
    pulse.className=trade.side==='buy'?'positive':'negative';pulse.hidden=false;
@@ -39,6 +68,7 @@ function connectStream(mint){
   const h=JSON.parse(e.data);
   if((freshHoldings.get(h.owner)?.slot||0)>h.slot)return;
   freshHoldings.set(h.owner,h);
+  if(h.pct===0)removeBuyer(h.owner, h.tradeTime?Date.parse(h.tradeTime):h.at);
   if(freshHoldings.size>300)freshHoldings.delete(freshHoldings.keys().next().value);
   render();
  });
@@ -129,8 +159,8 @@ async function refresh(){
  if(preview){simulate();render();return;}
  if(!/^[a-f0-9]{64}$/.test(ticket)){denied=true;render();return;}
  try{const r=await fetch('/api/position',{headers:{authorization:'Bearer '+ticket},cache:'no-store'});
- if(r.status===403){denied=true;source?.close();recentTrades=[];freshHoldings.clear();data=snapshot=null;render();return;}
- if(!r.ok)throw Error();data=await r.json();connectStream(data.mint);stale=false;void map(data.mint);
+ if(r.status===403){denied=true;source?.close();clearBuyers();recentTrades=[];freshHoldings.clear();data=snapshot=null;render();return;}
+ if(!r.ok)throw Error();data=await r.json();connectStream(data.mint);for(const trade of [...(data.market?.trades||[])].reverse())showBuyer(trade);stale=false;void map(data.mint);
  }catch{stale=true;}render();setTimeout(refresh,15000);
 }
 $('lang').onclick=()=>{english=!english;localStorage.setItem('orbit-language',english?'en':'ar');render()};
