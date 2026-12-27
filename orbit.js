@@ -4,7 +4,7 @@ const params=new URLSearchParams(location.search);
 const publicView=location.pathname==='/'&&params.has('mint');
 const preview=location.pathname==='/'&&!publicView, ticket=location.hash.slice(1);
 const amounts=[29,21,15,10,7,5,4,3,2,1.5,1,.8,.7];
-const colors=['#337cbd','#7b64ba','#2d9e9a','#dd8869','#537ab0','#86839c'];
+const colors=['#b85351','#8d76aa','#ad8176','#778698','#7864a4','#928683'];
 let english=localStorage.getItem('orbit-language')==='en', paused=false, own=false, step=0;
 let data=null, snapshot=null, selected='', stale=false, denied=false, loadingMap=false,lastMap=0;
 const t=(ar,en)=>english?en:ar;
@@ -116,11 +116,24 @@ function plot(){
  }
  for(const [i,p] of placed.entries()){
   const a=p.item;let el=[...layer.children].find(e=>e.dataset.owner===a.owner);
-  if(!el){el=document.createElement('button');el.dataset.owner=a.owner;el.onclick=()=>{selected=a.owner;plot()};layer.append(el);}
+  if(!el){el=document.createElement('button');el.dataset.owner=a.owner;el.onclick=()=>{selected=a.owner;chosenBuyer=a.owner;buyerDetails();plot()};layer.append(el);}
   const label=holderName(a.owner), pct=num(a.pct,4)+'%', d=p.r*2;
-  el.className='orb'+(a.owner===selected?' selected':'');el.title=label+' · '+pct;el.setAttribute('aria-label',el.title);
+  el.className='orb'+(label==='BIG money'?' featured':'')+(a.owner===selected?' selected':'');el.title=label+' · '+pct;el.setAttribute('aria-label',el.title);
   el.style.cssText='width:'+d+'px;height:'+d+'px;left:'+(p.x-p.r)+'px;top:'+(p.y-p.r)+'px;font-size:'+Math.min(24,Math.max(9,d*.17))+'px;--color:'+colors[i%colors.length]+';animation-delay:-'+(i*.53)+'s';
-  el.textContent=d>=52?label:'';el.dir='ltr';if(d>=52)el.style.fontSize=Math.min(21,d*.145)+'px';
+  el.dir='ltr';
+  const lines=[];
+  if(d>=52){
+   const name=document.createElement('b');
+   name.textContent=label;
+   lines.push(name);
+   if(d>=68){
+    const share=document.createElement('em');
+    share.textContent=num(a.pct,2)+'%';
+    lines.push(share);
+   }
+  }
+  el.replaceChildren(...lines);
+  el.style.fontSize=Math.min(21,d*.115)+'px';
  }
  const focus=list.find(x=>x.owner===selected);
  $('detail').textContent=focus?holderName(focus.owner)+' · '+num(focus.pct,4)+'%':t('بيانات الملكية غير متاحة','Ownership data unavailable');
