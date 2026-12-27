@@ -18,8 +18,8 @@ export function fill(tx,wallet){
     const enter=line.match(/^Program (\w+) invoke \[(\d+)\]/);
     if(enter){stack.length=Number(enter[2])-1;stack.push(enter[1]);continue;}
     if(/^Program \w+ (success|failed)/.test(line)){stack.pop();continue;}
-    const ix=line.match(/^Program log: Instruction: (Buy(?:Exact\w+)?|Sell)$/);
-    if(ix&&programs.has(stack.at(-1)))sides.add(ix[1]==='Sell'?'sell':'buy');
+    const ix=line.match(/^Program log: Instruction: (Buy(?:V2|Exact\w+)?|Sell(?:V2)?)$/);
+    if(ix&&programs.has(stack.at(-1)))sides.add(ix[1].startsWith('Sell')?'sell':'buy');
   }
   if(sides.size!==1)return null;
   const d=deltas(tx,wallet), tokens=Object.entries(d.tokens).filter(([,v])=>v!==0);

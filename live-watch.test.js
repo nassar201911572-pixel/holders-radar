@@ -92,3 +92,16 @@ test('full exits only, mixed cash legs, partial sells, reopening and retry',asyn
  await swap(10,-1);await swap(-10,.8);assert.equal(alerts.length,2);
  assert.match(alerts[1].text,/🔁 2/);db.close();
 });
+
+test('Pump V2 instructions still require a matching trade direction',()=>{
+ for(const name of ['BuyV2','BuyExactQuoteInV2','SellV2']){
+  const event=structuredClone(tx);
+  event.meta.logMessages[1]='Program log: Instruction: '+name;
+  if(name==='SellV2'){
+   assert.equal(fill(event,wallet),null);
+   [event.meta.preBalances,event.meta.postBalances]=[event.meta.postBalances,event.meta.preBalances];
+   [event.meta.preTokenBalances,event.meta.postTokenBalances]=[event.meta.postTokenBalances,event.meta.preTokenBalances];
+  }
+  assert.equal(fill(event,wallet)?.side,name==='SellV2'?'sell':'buy');
+ }
+});
