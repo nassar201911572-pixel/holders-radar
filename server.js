@@ -1,3 +1,4 @@
+import {durableRuntime} from './durable.js';
 import {card} from './close-report.js';
 import {streamHub} from './trade-stream.js';
 import {watcher, rpcClient, market, profit, address} from './live-watch.js';
@@ -27,7 +28,10 @@ const telegram=async(method,body={})=>{
   const res=await fetch('https://api.telegram.org/bot'+bot+'/'+method,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(40000)});
   const j=await res.json();if(!j.ok)throw Error('Telegram unavailable');return j.result;
 };
+const durable=process.env.HOLDERS_STORE_TOKEN?durableRuntime(db,{token:process.env.HOLDERS_STORE_TOKEN,api:process.env.HOLDERS_DB_PUBLIC_KEY,url:process.env.HOLDERS_DB_URL}):null;
+async function checkpoint(){if(durable)await durable.save();}
 const live=watcher(db,rpc,base,async(chat,text,closed)=>{
+  await checkpoint();
   if(closed){
     const photo=await card(closed).catch(()=>null);
     if(photo){
@@ -42,7 +46,7 @@ const live=watcher(db,rpc,base,async(chat,text,closed)=>{
     }
   }
   return telegram('sendMessage',{chat_id:chat,text,disable_web_page_preview:true});
-});
+},undefined,checkpoint);
 let botName, botLookup;
 async function botLink(){
   if(!bot)return null;
@@ -68,6 +72,11 @@ async function position(ticket){
 const server=http.createServer(async(req,res)=>{
   const send=(code,body,type='application/json')=>{res.writeHead(code,{'content-type':type+';charset=utf-8','x-content-type-options':'nosniff'});res.end(body)};
   const path=req.url.split('?')[0];
+  if(path==='/internal/scan'){
+    if(!durable||req.method!=='POST'||req.headers['x-watch-wake']!==durable.wake)return send(403,'{}');
+    if(!durable.ready())return send(503,'{}');
+    try{const ok=await live.tick();if(ok)await durable.scan();return send(ok?200:503,JSON.stringify({ok}));}catch{return send(503,'{}');}
+  }
   if(path==='/telegram'){
     try{const url=await botLink();if(url){res.writeHead(302,{location:url,'cache-control':'no-store'});return res.end();}}catch{}
     return send(503,'ربط تيليجرام غير متاح حاليًا.','text/plain');
@@ -87,6 +96,7 @@ const server=http.createServer(async(req,res)=>{
   }
   if(path.startsWith('/api/stream/'))return streamTrades(req,res,path.slice('/api/stream/'.length));
   if(path==='/api/position'){
+    if(durable&&!durable.ready())return send(503,'{}');
     res.setHeader('cache-control','no-store');res.setHeader('referrer-policy','no-referrer');
     const ticket=/^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization||'')?.[1];
     try{const result=ticket&&await position(ticket);return result?send(200,JSON.stringify(result)):send(403,'{}');}
@@ -122,8 +132,13 @@ async function poll(offset=0){
           await telegram('sendMessage',{chat_id:chat,text:'لمتابعة صفقاتك أرسل /watch ثم مسافة وعنوان محفظتك العام في Pump.fun. للأوامر التجريبية /demo. لإيقاف المتابعة وإبطال الروابط /unwatch. لا ترسل مفتاحًا أو عبارة استرداد.'});
           continue;
         }
+        if(text==='/status'){
+          const linked=db.prepare('SELECT wallet FROM watch_users WHERE chat=?').get(chat);
+          await telegram('sendMessage',{chat_id:chat,text:linked?'المتابعة مفعّلة للمحفظة '+linked.wallet:'لا توجد محفظة مرتبطة بهذه المحادثة. أرسل /recover ثم عنوان المحفظة العام.'});
+          continue;
+        }
         if(text==='/unwatch'){
-          live.unlink(chat);await telegram('sendMessage',{chat_id:chat,text:'تم إيقاف المتابعة وإبطال روابط صفقاتك.'});continue;
+          live.unlink(chat);await checkpoint();await telegram('sendMessage',{chat_id:chat,text:'تم إيقاف المتابعة وإبطال روابط صفقاتك.'});continue;
         }
         if(text.startsWith('/recover ')){
           const wallet=text.slice(9).trim();
@@ -138,7 +153,7 @@ async function poll(offset=0){
         if(text.startsWith('/watch ')){
           const wallet=text.slice(7).trim();
           if(!address(wallet)){await telegram('sendMessage',{chat_id:chat,text:'أرسل عنوان سولانا العام فقط مع /watch.'});continue;}
-          try{await live.link(chat,wallet);}catch{await telegram('sendMessage',{chat_id:chat,text:'تعذّر تفعيل المتابعة من مصدر سولانا الآن. أعد أمر الربط لاحقًا.'});continue;}
+          try{await live.link(chat,wallet);await checkpoint();}catch{await telegram('sendMessage',{chat_id:chat,text:'تعذّر تفعيل المتابعة من مصدر سولانا الآن. أعد أمر الربط لاحقًا.'});continue;}
           await telegram('sendMessage',{chat_id:chat,text:'المتابعة مفعّلة. عند رصد شراء جديد من هذه المحفظة على Pump.fun أو PumpSwap سأرسل رابط صفقتك.'});continue;
         }
       }
@@ -149,8 +164,22 @@ async function poll(offset=0){
       const text=mint?`لوحة المعلومات:\n${PUBLIC_URL}/?mint=${mint}`:'أرسل عنوان العملة (mint) على Solana. لا ترسل أبداً مفتاحك الخاص أو عبارة الاسترداد.';
       await fetch(api+'sendMessage',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({chat_id:msg.chat.id,text})});
     }
+    if(durable&&j.result.length){
+      db.prepare("INSERT OR REPLACE INTO watch_meta VALUES('telegram_offset',?)").run(String(offset));await checkpoint();
+    }
     setImmediate(poll,offset);
   }catch(e){console.error('bot:',e.message);setTimeout(poll,5000,offset)}
 }
-if(bot){poll();setInterval(()=>live.tick().catch(()=>console.warn('Wallet scan delayed')),15000);}
-
+async function startWatcher(){
+  if(durable){
+    while(!await durable.acquire().catch(()=>false))await new Promise(r=>setTimeout(r,5000));
+    await checkpoint();
+    setInterval(()=>durable.renew().catch(()=>{}),20000);
+  }
+  const offset=durable?Number(db.prepare("SELECT value FROM watch_meta WHERE name='telegram_offset'").get()?.value||0):0;
+  poll(offset);
+  const scan=async()=>{if(await live.tick()&&durable)await durable.scan();};
+  void scan().catch(()=>console.warn('Wallet scan delayed'));
+  setInterval(()=>scan().catch(()=>console.warn('Wallet scan delayed')),15000);
+}
+if(bot)void startWatcher();

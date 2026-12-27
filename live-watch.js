@@ -66,7 +66,7 @@ export function rpcClient(key,request=json){
     throw Error('RPC unavailable: '+method);
   };
 }
-export function watcher(db,rpc,base,notify,quoteClose=closeMarket){
+export function watcher(db,rpc,base,notify,quoteClose=closeMarket,checkpoint=async()=>{}){
   db.exec(`CREATE TABLE IF NOT EXISTS watch_users(chat TEXT PRIMARY KEY,wallet TEXT NOT NULL,cursor TEXT,epoch TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS watch_launches(epoch TEXT,sig TEXT,mint TEXT,sent INTEGER DEFAULT 0,PRIMARY KEY(epoch,sig,mint));
   CREATE TABLE IF NOT EXISTS watch_cash(epoch TEXT,sig TEXT,sol REAL,usdc REAL,PRIMARY KEY(epoch,sig));
@@ -169,23 +169,29 @@ export function watcher(db,rpc,base,notify,quoteClose=closeMarket){
       if(!sql('SELECT 1 FROM watch_users WHERE epoch=?').get(u.epoch))return;
       await notify(u.chat,'🟢 رُصد شراء على Pump.fun / PumpSwap\n'+x.mint+'\nصافي المدفوع '+Math.abs(x.cash).toPrecision(5)+' '+x.unit+'\nرابط صفقتك الخاص (احتفظ به لنفسك):\n'+new URL('/position',base).href+'#'+x.ticket);
       sql('UPDATE watch_fills SET sent=1 WHERE epoch=? AND sig=?').run(u.epoch,x.sig);
+      await checkpoint();
     }
     for(const x of sql('SELECT rowid,* FROM watch_closes WHERE epoch=? AND sent=0 ORDER BY rowid').all(u.epoch)){
       const day=sql('SELECT COUNT(*) AS n,COUNT(usd) AS priced,SUM(usd) AS total FROM watch_closes WHERE epoch=? AND day=? AND rowid<=?').get(u.epoch,x.day,x.rowid);
       if(!sql('SELECT 1 FROM watch_users WHERE epoch=?').get(u.epoch))return;
       await notify(u.chat,message(u,x,day.priced===day.n?day.total:null,day.n),x);
       sql('UPDATE watch_closes SET sent=1 WHERE epoch=? AND sig=?').run(u.epoch,x.sig);
+      await checkpoint();
     }
   }
-  let busy=false;
-  async function tick(){
-    if(busy)return;busy=true;
-    try{
+  let running=null;
+  function tick(){
+    if(running)return running;
+    running=(async()=>{
+      let successful=true;
       for(const u of sql('SELECT * FROM watch_users').all()){
-        try{await scan(u);}catch{console.warn('Wallet scan delayed');}
-        try{await deliver(u);}catch{console.warn('Wallet alert pending');}
+        try{await scan(u);}catch{successful=false;console.warn('Wallet scan delayed');}
+        try{await deliver(u);}catch{successful=false;console.warn('Wallet alert pending');}
       }
-    }finally{busy=false;}
+      await checkpoint();
+      return successful;
+    })().finally(()=>{running=null;});
+    return running;
   }
   function room(ticket){
     if(!/^[a-f0-9]{64}$/.test(ticket))return null;
