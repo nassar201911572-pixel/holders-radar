@@ -60,7 +60,7 @@ function simulate(){
  if(step%2)showBuyer({side:'buy',wallet:'Orbit 14',usd:1446,time:Date.now()});else removeBuyer('Orbit 14',Date.now());
  showBuyer({side:'buy',wallet:'Orbit 3',cash:-690,qty:15000,unit:'USD',time:demoStart});
  snapshot={complete:true,holders:entries.length,marketCap:48200,bubbles:entries.map((pct,i)=>({owner:'Orbit '+(i+1),pct}))};
- data={wallet:'Orbit 3',balance:15000,market:{symbol:'ORBIT',trades:[{wallet:'Orbit 14',side:step%2?'buy':'sell',usd:1446,time:Date.now()}]},pnl:{value:32.5,unit:'USD'},fills:[{side:'buy',qty:15000,cash:-690,unit:'USD'}],at:Date.now()};
+ data={wallet:'Orbit 3',balance:15000,market:{symbol:'ORBIT',trades:[{wallet:'Orbit 14',side:step%2?'buy':'sell',usd:1446,time:Date.now()}]},pnl:{value:-20,unit:'USD'},fills:[{side:'buy',qty:15000,cash:-690,unit:'USD'}],at:Date.now()};
 }
 let source,streamMint='',recentTrades=[],freshHoldings=new Map();
 let pulseTimer;
@@ -89,6 +89,36 @@ function connectStream(mint){
   if(freshHoldings.size>300)freshHoldings.delete(freshHoldings.keys().next().value);
   render();
  });
+}
+function bubbleProfit(owner){
+ if(preview){
+  const examples=[2,-3.5,-20,1.75,0,-1,0.8,4,-2.6,0.12,-0.8,1.1,0.4,0];
+  return {value:examples[Number(owner.split(' ')[1])-1],unit:'USD'};
+ }
+ if(stale||denied)return null;
+ if(owner===data?.wallet&&Date.now()-data.at<90000&&data.pnl)return data.pnl;
+ const holding=freshHoldings.get(owner);
+ if(!holding||Date.now()-holding.at>90000||!Number.isFinite(holding.balance))return null;
+ const fills=recentTrades.filter(x=>x.wallet===owner);
+ if(!fills.length||fills.some(x=>x.slot>holding.slot||x.unit!==fills[0].unit))return null;
+ const qty=fills.reduce((total,x)=>total+x.qty,0);
+ if(Math.abs(qty-holding.balance)>Math.max(1e-9,holding.balance*1e-10))return null;
+ const unit=fills[0].unit;
+ const price=snapshot?.quoteUnit===unit&&Date.now()-snapshot.updated<90000?snapshot.quotePrice:
+   data?.market&&Date.now()-data.market.at<90000?data.market[unit.toLowerCase()]:null;
+ if(!(price>0))return null;
+ return {value:holding.balance*price+fills.reduce((total,x)=>total+x.cash,0),unit};
+}
+function paintProfit(el,owner){
+ const pnl=bubbleProfit(owner);
+ const known=Number.isFinite(pnl?.value);
+ const value=known?pnl.value:0;
+ const figure=known?(value>0?'+':value<0?'−':'')+(pnl.unit==='USD'?'$':'')+Math.abs(value).toLocaleString('en',{maximumSignificantDigits:4})+(pnl.unit==='USD'?'':' '+pnl.unit):'—';
+ el.textContent=figure;
+ el.style.color=value>0?'#b7ffd9':value<0?'#ffd0c7':'#edf4ff';
+ el.title=holderName(owner)+' · '+(known?figure:t('الربح والخسارة غير متاحين','P&L unavailable'));
+ el.setAttribute('aria-label',el.title);
+ return figure.length;
 }
 function plot(){
  const area=$('sky'), layer=$('orbs'), w=area.clientWidth,h=area.clientHeight;
@@ -121,24 +151,16 @@ function plot(){
   el.className='orb'+(label==='BIG money'?' featured':'')+(a.owner===selected?' selected':'');el.title=label+' · '+pct;el.setAttribute('aria-label',el.title);
   el.style.cssText='width:'+d+'px;height:'+d+'px;left:'+(p.x-p.r)+'px;top:'+(p.y-p.r)+'px;font-size:'+Math.min(24,Math.max(9,d*.17))+'px;--color:'+colors[i%colors.length]+';animation-delay:-'+(i*.53)+'s';
   el.dir='ltr';
-  const lines=[];
-  if(d>=52){
-   const name=document.createElement('b');
-   name.textContent=label;
-   lines.push(name);
-   if(d>=68){
-    const share=document.createElement('em');
-    share.textContent=num(a.pct,2)+'%';
-    lines.push(share);
-   }
-  }
-  el.replaceChildren(...lines);
-  el.style.fontSize=Math.min(21,d*.115)+'px';
+  const length=paintProfit(el,a.owner);
+  el.style.fontSize=Math.min(28,d*.26,d*1.33/length)+'px';
+  el.style.fontWeight='700';
+
  }
  const focus=list.find(x=>x.owner===selected);
  $('detail').textContent=focus?holderName(focus.owner)+' · '+num(focus.pct,4)+'%':t('بيانات الملكية غير متاحة','Ownership data unavailable');
 }
 function render(){
+ for(const [owner,entry] of buyers)paintProfit(entry.bubble,owner);
  buyerDetails();
  document.documentElement.lang=english?'en':'ar';document.documentElement.dir=english?'ltr':'rtl';
  translations.forEach(([el,ar,en])=>el.textContent=english?en:ar);
