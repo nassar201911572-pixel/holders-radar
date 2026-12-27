@@ -33,8 +33,8 @@ async function checkpoint(){if(durable)await durable.save();}
 const live=watcher(db,rpc,base,async(chat,text,closed)=>{
   await checkpoint();
   if(closed){
-    const photo=await card(closed).catch(()=>null);
-    if(photo){
+    const photo=await card(closed);
+    {
       const form=new FormData();
       form.set('chat_id',chat);form.set('caption',text);
       form.set('photo',new Blob([photo],{type:'image/png'}),'result.png');
@@ -42,7 +42,7 @@ const live=watcher(db,rpc,base,async(chat,text,closed)=>{
       const response=await fetch('https://api.telegram.org/bot'+bot+'/sendPhoto',{method:'POST',body:form,signal:AbortSignal.timeout(40000)});
       const result=await response.json();
       if(result.ok)return result.result;
-      if(result.error_code!==400)throw Error('Telegram unavailable');
+      throw Error('Closing photo pending');
     }
   }
   return telegram('sendMessage',{chat_id:chat,text,disable_web_page_preview:true});
