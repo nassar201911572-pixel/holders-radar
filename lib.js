@@ -4,9 +4,9 @@ export function summarize(accounts,supply,pools=[],complete=true){
   for(const a of accounts){const v=BigInt(a.amount);if(v>0n)m.set(a.owner,(m.get(a.owner)||0n)+v)}
   const s=BigInt(supply);
   const all=[...m].sort((a,b)=>b[1]>a[1]?1:b[1]<a[1]?-1:0)
-    .map(([owner,v])=>({owner,pct:s?Number(v*1000000n/s)/10000:0,pool:pools.includes(owner)}));
+    .map(([owner,v])=>({owner,pct:s?Number(v)/Number(s)*100:0,pool:pools.includes(owner)}));
   const top=n=>complete?+all.filter(h=>!h.pool).slice(0,n).reduce((t,h)=>t+h.pct,0).toFixed(2):null;
-  return{complete,holders:all.length,top1:top(1),top10:top(10),top50:top(50),bubbles:all.slice(0,100)};
+  return{complete,holders:all.length,top1:top(1),top10:top(10),top50:top(50),bubbles:all};
 }
 async function json(f,url,body){
   const r=await f(url,{signal:AbortSignal.timeout(20000),...(body&&{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)})});

@@ -26,6 +26,7 @@ export function streamHub(rpc){
           try{
             const tx=await rpc('getTransaction',[sig,{encoding:'jsonParsed',maxSupportedTransactionVersion:1,commitment:'confirmed'}]);
             if(stopped)break;
+            if(!tx)continue;
             pending.delete(sig);seen.add(sig);
             if(seen.size>1000)seen.delete(seen.values().next().value);
             for(const trade of swaps(tx,mint)){

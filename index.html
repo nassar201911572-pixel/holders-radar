@@ -81,7 +81,7 @@ async function load(){
     const r=await fetch('/api/token/'+encodeURIComponent(mint)),d=await r.json();
     if(mint!==current)return;if(!r.ok)throw Error(d.error);
     $('#map-title').textContent=d.symbol?String(d.symbol):'خريطة المحافظ';
-    draw(d.bubbles);
+    draw(d.bubbles.slice(0,100));
     const pct=v=>v==null?'غير متاح':v+'%',t=k=>d.trades[k]?`${n(d.trades[k].buys)} / ${n(d.trades[k].sells)}`:'غير متاح';
     $('#stats').replaceChildren(...[['المحافظ المالكة',(d.complete?'':'على الأقل ')+n(d.holders)],['القيمة السوقية $',n(d.marketCap)],['أكبر محفظة',pct(d.top1)],['أكبر 10',pct(d.top10)],['أكبر 50',pct(d.top50)],['شراء / بيع 5 دقائق',t('m5')],['شراء / بيع ساعة',t('h1')],['شراء / بيع 24 ساعة',t('h24')]].map(([k,v])=>{const e=document.createElement('div'),a=document.createElement('dt'),b=document.createElement('dd');a.textContent=k;b.textContent=v;b.dir='auto';e.append(a,b);return e}));
     $('#status').textContent=`${d.symbol??mint} · آخر تحديث ${new Date(d.updated).toLocaleTimeString('ar')}`+(d.complete?'':' · البيانات جزئية، لذلك لا يُحسب التركز والفقاعات قد لا تشمل الأكبر');

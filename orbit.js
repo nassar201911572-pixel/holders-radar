@@ -129,11 +129,25 @@ function paintProfit(el,owner){
  el.setAttribute('aria-label',el.title);
  return name==='BIG money'?Math.max(7,figure.length):figure.length;
 }
+let page=0;
+$('prevPage').onclick=()=>{page--;plot()};
+$('nextPage').onclick=()=>{page++;plot()};
 function plot(){
  const area=$('sky'), layer=$('orbs'), w=area.clientWidth,h=area.clientHeight;
  const ranked=new Map((snapshot?.bubbles||[]).map(h=>[h.owner,h]));
  for(const h of freshHoldings.values())if(Date.now()-h.at<90000)ranked.set(h.owner,h);
- const list=[...ranked.values()].filter(x=>x.pct>0).sort((a,b)=>b.pct-a.pct).slice(0,18);
+ const positive=[...ranked.values()].filter(x=>x.pct>0);
+ const pinned=positive.filter(x=>x.owner===data?.wallet||holderName(x.owner)==='BIG money');
+ const others=positive.filter(x=>!pinned.includes(x));
+ others.sort((a,b)=>(buyers.get(b.owner)?.time||0)-(buyers.get(a.owner)?.time||0)||b.pct-a.pct);
+ const capacity=18-pinned.length;
+ const pages=Math.max(1,Math.ceil(others.length/capacity));
+ page=Math.max(0,Math.min(page,pages-1));
+ $('mapPages').hidden=pages===1;
+ $('mapCount').textContent=(page+1)+' / '+pages;
+ $('prevPage').disabled=page===0;
+ $('nextPage').disabled=page===pages-1;
+ const list=[...pinned,...others.slice(page*capacity,(page+1)*capacity)].sort((a,b)=>b.pct-a.pct);
  const current=new Set(list.map(x=>x.owner));
  for(const el of [...layer.children])if(!current.has(el.dataset.owner)){el.classList.add('exiting');setTimeout(()=>{if(el.classList.contains('exiting'))el.remove()},520);}
  if(!current.has(selected))selected=current.has(data?.wallet)?data.wallet:list[0]?.owner||'';
@@ -141,7 +155,7 @@ function plot(){
  for(let attempt=0;attempt<14;attempt++){
   placed.length=0;
   for(const x of list){
-   const r=Math.sqrt(x.pct)*scale;
+   const r=Math.max(holderName(x.owner)==='BIG money'?24:9,Math.sqrt(x.pct)*scale);
    let found=false;
    for(let k=0;k<1400;k++){
     const theta=k*2.4,rad=Math.sqrt(k)*.018;
@@ -152,6 +166,13 @@ function plot(){
    if(!found)break;
   }
   if(placed.length===list.length)break;scale*=.89;
+ }
+ if(placed.length!==list.length && w>0 && h>0){
+  const columns=Math.max(1,Math.min(list.length,Math.ceil(Math.sqrt(list.length*w/h))));
+  const cellW=w/columns,cellH=h/Math.ceil(list.length/columns);
+  placed.length=0;
+  list.forEach((item,i)=>placed.push({item,x:(i%columns+.5)*cellW,y:(Math.floor(i/columns)+.5)*cellH,
+   r:Math.min(cellW,cellH)*.45*Math.max(.35,Math.sqrt(item.pct/list[0].pct))}));
  }
  for(const [i,p] of placed.entries()){
   const a=p.item;let el=[...layer.children].find(e=>e.dataset.owner===a.owner);
