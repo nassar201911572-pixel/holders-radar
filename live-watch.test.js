@@ -45,3 +45,22 @@ test('RPC switches sources when confirmed transaction is temporarily missing',as
  const rpc=rpcClient(null,async()=>++calls===1?{result:null}:{result:tx});
  assert.equal(await rpc('getTransaction',[]),tx);assert.equal(calls,2);
 });
+
+test('launch alert with or without initial purchase, including recovery replay',async()=>{
+ for(const [prefix,index,bought] of [['181ec828051c0777',7,false],['d6904cec5f8b31b4',5,true]]){
+  const db=new DatabaseSync(':memory:');
+  let n=BigInt('0x'+prefix+'0000'),encoded='';
+  while(n){encoded='123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'[Number(n%58n)]+encoded;n/=58n;}
+  const event=structuredClone(tx);
+  const accounts=Array(index+1).fill(mint);accounts[index]=wallet;
+  event.transaction.message.instructions=[{programId:pump,accounts,data:encoded}];
+  if(!bought)event.meta.logMessages=[];
+  const rec={signature:'launch',blockTime:Date.now()/1000};
+  const rpc=async(method,[,opts])=>method==='getTransaction'?event:opts.until?[]:[rec];
+  const alerts=[],w=watcher(db,rpc,'https://example.com',async(_,msg)=>alerts.push(msg));
+  for(let i=0;i<2;i++){await w.recover('1',wallet);await w.tick();}
+  assert.equal(alerts.length,1);assert.match(alerts[0],/إطلاق/);
+  assert.equal(w.room(alerts[0].split('#').at(-1)).fills.length,bought?1:0);
+  db.close();
+ }
+});
