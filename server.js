@@ -1,3 +1,4 @@
+import {card} from './close-report.js';
 import {streamHub} from './trade-stream.js';
 import {watcher, rpcClient, market, profit, address} from './live-watch.js';
 import {demoBot} from './demo-bot.js';
@@ -26,7 +27,22 @@ const telegram=async(method,body={})=>{
   const res=await fetch('https://api.telegram.org/bot'+bot+'/'+method,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(40000)});
   const j=await res.json();if(!j.ok)throw Error('Telegram unavailable');return j.result;
 };
-const live=watcher(db,rpc,base,(chat,text)=>telegram('sendMessage',{chat_id:chat,text,disable_web_page_preview:true}));
+const live=watcher(db,rpc,base,async(chat,text,closed)=>{
+  if(closed){
+    const photo=await card(closed).catch(()=>null);
+    if(photo){
+      const form=new FormData();
+      form.set('chat_id',chat);form.set('caption',text);
+      form.set('photo',new Blob([photo],{type:'image/png'}),'result.png');
+      form.set('reply_markup',JSON.stringify({inline_keyboard:[[{text:'Pump.fun',url:'https://pump.fun/coin/'+closed.mint}]]}));
+      const response=await fetch('https://api.telegram.org/bot'+bot+'/sendPhoto',{method:'POST',body:form,signal:AbortSignal.timeout(40000)});
+      const result=await response.json();
+      if(result.ok)return result.result;
+      if(result.error_code!==400)throw Error('Telegram unavailable');
+    }
+  }
+  return telegram('sendMessage',{chat_id:chat,text,disable_web_page_preview:true});
+});
 let botName, botLookup;
 async function botLink(){
   if(!bot)return null;

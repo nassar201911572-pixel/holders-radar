@@ -64,3 +64,31 @@ test('launch alert with or without initial purchase, including recovery replay',
   db.close();
  }
 });
+
+test('full exits only, mixed cash legs, partial sells, reopening and retry',async()=>{
+ const db=new DatabaseSync(':memory:'), records=new Map(), alerts=[];
+ let latest='baseline',balance=0,fail=true;
+ const rpc=async(method,[id,options])=>{
+  if(method==='getSignaturesForAddress')return options.until===latest?[]:[{signature:latest}];
+  if(method==='getTokenAccountsByOwner')return {value:[]};
+  return records.get(id);
+ };
+ const notify=async(_,text,x)=>{if(x){if(fail){fail=false;throw Error('offline');}alerts.push({text,x});}};
+ const w=watcher(db,rpc,'https://example.com',notify,async()=>({symbol:'TEST',rate:100}));
+ await w.link('a',wallet);
+ async function swap(q,cash,usdc=0){
+  const e=structuredClone(tx),side=q>0?'Buy':'Sell';
+  e.slot=records.size+1;e.blockTime=1700000000+e.slot*60;
+  e.meta.logMessages[1]='Program log: Instruction: '+side;
+  const bal=(n,token)=>({owner:wallet,mint:token,accountIndex:1,uiTokenAmount:{amount:String(n),uiAmountString:String(n)}});
+  e.meta.preTokenBalances=[bal(balance,mint)];balance+=q;e.meta.postTokenBalances=[bal(balance,mint)];
+  if(usdc)e.meta.postTokenBalances.push(bal(usdc,'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'));
+  e.meta.postBalances[0]=e.meta.preBalances[0]+cash*1e9;
+  latest='swap'+e.slot;records.set(latest,e);await w.tick();
+ }
+ await swap(10,-1);await swap(-4,.4);assert.equal(alerts.length,0);
+ await swap(-6,-.001,64);await w.tick();await w.tick();
+ assert.equal(alerts.length,1);assert(Math.abs(alerts[0].x.usd-3.9)<1e-8);
+ await swap(10,-1);await swap(-10,.8);assert.equal(alerts.length,2);
+ assert.match(alerts[1].text,/🔁 2/);db.close();
+});
