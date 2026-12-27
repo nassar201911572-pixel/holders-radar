@@ -1,7 +1,7 @@
 import {durableRuntime} from './durable.js';
 import {card} from './close-report.js';
 import {streamHub} from './trade-stream.js';
-import {watcher, rpcClient, market, profit, address} from './live-watch.js';
+import {watcher, rpcClient, market, priceFallback, profit, address} from './live-watch.js';
 import {demoBot} from './demo-bot.js';
 import http from 'node:http';
 import {readFile} from 'node:fs/promises';
@@ -56,16 +56,34 @@ async function botLink(){
   }
   return botName?'https://t.me/'+botName+'?start=watch':null;
 }
+const privateNames=new Map();
+async function positionName(ticket){
+  const user=db.prepare('SELECT chat FROM watch_rooms JOIN watch_users USING(epoch) WHERE ticket=?').get(ticket);
+  if(!bot||!user)return null;
+  const cached=privateNames.get(user.chat);
+  if(cached && cached.until>Date.now())return cached.name;
+  const profile=await telegram('getChat',{chat_id:user.chat}).catch(()=>null);
+  const name=profile?.type==='private'?profile.first_name?.trim().slice(0,40):null;
+  privateNames.set(user.chat,{name,until:Date.now()+(name?3600000:60000)});
+  return name;
+}
 const recentRooms=new Map();
 setInterval(()=>{for(const [ticket,entry] of recentRooms)if(Date.now()-entry.at>30000)recentRooms.delete(ticket);},60000);
 async function position(ticket){
   const room=live.room(ticket);if(!room)return null;
   const cached=recentRooms.get(ticket);if(cached&&Date.now()-cached.at<12000)return cached.data;
   const data=(async()=>{
-    const [quote,held]=await Promise.allSettled([market(room.mint),rpc('getTokenAccountsByOwner',[room.wallet,{mint:room.mint},{encoding:'jsonParsed',commitment:'confirmed'}])]);
+    const [quote,held,profile]=await Promise.allSettled([market(room.mint),rpc('getTokenAccountsByOwner',[room.wallet,{mint:room.mint},{encoding:'jsonParsed',commitment:'confirmed'}]),positionName(ticket)]);
     const balance=held.status==='fulfilled'?held.value.value.reduce((sum,a)=>sum+Number(a.account.data.parsed.info.tokenAmount.uiAmountString),0):null;
-    const q=quote.status==='fulfilled'?quote.value:null;
-    return {...room,fills:room.fills.slice(-50),balance,market:q,pnl:profit(room.fills,balance,q),at:Date.now()};
+    let q=quote.status==='fulfilled'?quote.value:null;
+    const unit=room.fills[0]?.unit;
+    if(balance>0 && unit && !q?.[unit.toLowerCase()]){
+      const rate=await priceFallback(room.mint,unit).catch(()=>null);
+      if(rate)q={...q,[unit.toLowerCase()]:rate,at:Date.now()};
+    }
+    const pnl=profit(room.fills,balance,q);
+    const pnlStatus=!pnl && profit(room.fills,balance,{sol:1,usdc:1})?'price':null;
+    return {...room,displayName:profile.value||null,pnlStatus,fills:room.fills.slice(-50),balance,market:q,pnl,at:Date.now()};
   })();
   recentRooms.set(ticket,{at:Date.now(),data});return data;
 }

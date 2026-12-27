@@ -201,6 +201,29 @@ export function watcher(db,rpc,base,notify,quoteClose=closeMarket,checkpoint=asy
   }
   return {link,recover,unlink:chat=>atomic(()=>clear(chat)),tick,room};
 }
+export async function priceFallback(mint,unit,request=json){
+  if(!['SOL','USDC'].includes(unit))return null;
+  const denom=unit==='SOL'?SOL:USDC;
+  const root='https://api.geckoterminal.com/api/v2/networks/solana';
+  const pools=await request(root+'/tokens/'+mint+'/pools');
+  const pair=pools.data?.find(p=>{
+    const rel=p.relationships;
+    const ids=[rel?.base_token?.data?.id,rel?.quote_token?.data?.id];
+    return ids.includes('solana_'+mint)&&ids.includes('solana_'+denom)&&address(p.attributes?.address);
+  });
+  if(!pair)return null;
+  const feed=await request(root+'/pools/'+pair.attributes.address+'/trades');
+  for(const {attributes:t} of feed.data||[]){
+    const age=Date.now()-Date.parse(t.block_timestamp);
+    if(!Number.isFinite(age)||age<0||age>120000)continue;
+    const sells=t.from_token_address===mint&&t.to_token_address===denom;
+    const buys=t.to_token_address===mint&&t.from_token_address===denom;
+    if(!sells&&!buys)continue;
+    const rate=sells?Number(t.to_token_amount)/Number(t.from_token_amount):Number(t.from_token_amount)/Number(t.to_token_amount);
+    if(Number.isFinite(rate)&&rate>0)return rate;
+  }
+  return null;
+}
 export async function market(mint){
   const pairs=await json('https://api.dexscreener.com/token-pairs/v1/solana/'+mint);
   const pair=pairs.filter(p=>p.baseToken?.address===mint&&address(p.pairAddress)).sort((a,b)=>(b.volume?.h1||0)-(a.volume?.h1||0))[0];

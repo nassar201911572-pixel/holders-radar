@@ -10,7 +10,12 @@ let data=null, snapshot=null, selected='', stale=false, denied=false, loadingMap
 const t=(ar,en)=>english?en:ar;
 const num=(x,max=4)=>Number(x).toLocaleString('en',{maximumFractionDigits:max});
 const short=s=>s.length>12?s.slice(0,4)+'…'+s.slice(-4):s;
-const holderName=owner=>preview&&owner==='Orbit 3'?'BIG money':holderLabel(owner);
+const personal=owner=>Boolean(data?.wallet && owner===data.wallet);
+const holderName=owner=>{
+ const label=holderLabel(owner);
+ if(label==='BIG money'||(preview&&owner==='Orbit 3'))return 'BIG money';
+ return personal(owner)?data.displayName||t('محفظتي','My wallet'):label;
+};
 const translations=[...document.querySelectorAll('[data-en]')].map(el=>[el,el.textContent,el.dataset.en]);
 const buyers=new Map();
 const exitTimes=new Map();
@@ -96,7 +101,17 @@ function bubbleProfit(owner){
   return {value:examples[Number(owner.split(' ')[1])-1],unit:'USD'};
  }
  if(stale||denied)return null;
- if(owner===data?.wallet&&Date.now()-data.at<90000&&data.pnl)return data.pnl;
+ if(personal(owner)){
+  if(Date.now()-data.at<90000 && data.pnl)return data.pnl;
+  if(data.fills?.length && data.fills.length<50 && Number.isFinite(data.balance)){
+   const fills=data.fills, unit=fills[0].unit;
+   const qty=fills.reduce((sum,x)=>sum+x.qty,0);
+   const price=snapshot?.quoteUnit===unit && Date.now()-snapshot.updated<90000?snapshot.quotePrice:null;
+   if(price>0 && fills.every(x=>x.unit===unit) && Math.abs(qty-data.balance)<=Math.max(1e-9,data.balance*1e-10))
+    return {unit,value:data.balance*price+fills.reduce((sum,x)=>sum+x.cash,0)};
+  }
+  return null;
+ }
  const holding=freshHoldings.get(owner);
  if(!holding||Date.now()-holding.at>90000||!Number.isFinite(holding.balance))return null;
  const fills=recentTrades.filter(x=>x.wallet===owner);
@@ -115,11 +130,11 @@ function paintProfit(el,owner){
  const value=known?pnl.value:0;
  const figure=known?(value>0?'+':value<0?'−':'')+(pnl.unit==='USD'?'$':'')+Math.abs(value).toLocaleString('en',{maximumSignificantDigits:4})+(pnl.unit==='USD'?'':' '+pnl.unit):'—';
  const name=holderName(owner);
- if(name==='BIG money'){
+ if(personal(owner)||name==='BIG money'){
   const label=document.createElement('span'), amount=document.createElement('b');
-  label.textContent=name;
-  label.style.cssText='font-size:.82em;white-space:nowrap;color:#fff';
-  amount.textContent=figure;
+  label.textContent=name;label.dir='auto';
+  label.style.cssText='font-size:.82em;white-space:nowrap;color:#fff;overflow:hidden;text-overflow:ellipsis;max-width:90%';
+  amount.textContent=known?figure:t('غير متاح','Unavailable');
   el.style.placeContent='center';
   el.replaceChildren(label,amount);
  }else el.textContent=figure;
@@ -127,7 +142,7 @@ function paintProfit(el,owner){
  el.style.color=value>0?'#b7ffd9':value<0?'#ffd0c7':'#edf4ff';
  el.title=holderName(owner)+' · '+(known?figure:t('الربح والخسارة غير متاحين','P&L unavailable'));
  el.setAttribute('aria-label',el.title);
- return name==='BIG money'?Math.max(7,figure.length):figure.length;
+ return personal(owner)||name==='BIG money'?Math.max(Math.min(name.length,12),figure.length):figure.length;
 }
 let page=0;
 $('prevPage').onclick=()=>{page--;plot()};
@@ -155,7 +170,7 @@ function plot(){
  for(let attempt=0;attempt<14;attempt++){
   placed.length=0;
   for(const x of list){
-   const r=Math.max(holderName(x.owner)==='BIG money'?24:9,Math.sqrt(x.pct)*scale);
+   const r=Math.max(personal(x.owner)||holderName(x.owner)==='BIG money'?29:9,Math.sqrt(x.pct)*scale);
    let found=false;
    for(let k=0;k<1400;k++){
     const theta=k*2.4,rad=Math.sqrt(k)*.018;
@@ -178,7 +193,7 @@ function plot(){
   const a=p.item;let el=[...layer.children].find(e=>e.dataset.owner===a.owner);
   if(!el){el=document.createElement('button');el.dataset.owner=a.owner;el.onclick=()=>{selected=a.owner;chosenBuyer=a.owner;buyerDetails();plot()};layer.append(el);}
   const label=holderName(a.owner), pct=num(a.pct,4)+'%', d=p.r*2;
-  el.className='orb'+(label==='BIG money'?' featured':'')+(a.owner===selected?' selected':'');el.title=label+' · '+pct;el.setAttribute('aria-label',el.title);
+  el.className='orb'+(personal(a.owner)||label==='BIG money'?' featured':'')+(a.owner===selected?' selected':'');el.title=label+' · '+pct;el.setAttribute('aria-label',el.title);
   el.style.cssText='width:'+d+'px;height:'+d+'px;left:'+(p.x-p.r)+'px;top:'+(p.y-p.r)+'px;font-size:'+Math.min(24,Math.max(9,d*.17))+'px;--color:'+colors[i%colors.length]+';animation-delay:-'+(i*.53)+'s';
   el.dir='ltr';
   const length=paintProfit(el,a.owner);
@@ -199,8 +214,12 @@ function render(){
  $('lang').textContent=t('English','عربي');$('mode').textContent=preview?t('محاكاة · بيانات افتراضية','Simulation · fictional data'):t('صفقة خاصة','Private position');
  $('pause').textContent=paused?t('تحريك','Animate'):t('تثبيت الحركة','Freeze motion');$('sky').classList.toggle('paused',paused);
  $('symbol').textContent=data?.market?.symbol||t('صفقتي','My position');
- $('pnl').textContent=data?.pnl?(data.pnl.value>0?'+':'')+num(data.pnl.value,6)+' '+data.pnl.unit:'—';
- $('pnl').className=data?.pnl?.value>0?'positive':data?.pnl?.value<0?'negative':'';
+ const ownPnl=data?.wallet?bubbleProfit(data.wallet):null;
+ $('pnl').textContent=ownPnl?(ownPnl.value>0?'+':'')+num(ownPnl.value,6)+' '+ownPnl.unit:'—';
+ if(personal(data?.wallet)&&!ownPnl){
+  $('pnl').textContent=data.balance==null?t('بانتظار الرصيد','Waiting for balance'):data.pnlStatus==='price'?t('بانتظار سعر حديث','Waiting for a recent price'):t('تكلفة الدخول غير مكتملة','Incomplete cost basis');
+ }
+ $('pnl').className=ownPnl?.value>0?'positive':ownPnl?.value<0?'negative':'';
  $('qty').textContent=data?.balance==null?'—':num(data.balance);
  $('count').textContent=snapshot?.complete?num(snapshot.holders):'—';
  $('cap').textContent=snapshot?.marketCap!=null?'$'+num(snapshot.marketCap,0):'—';

@@ -105,3 +105,16 @@ test('Pump V2 instructions still require a matching trade direction',()=>{
   assert.equal(fill(event,wallet)?.side,name==='SellV2'?'sell':'buy');
  }
 });
+
+test('position price fallback values both swap directions and excludes stale executions',async()=>{
+ const {priceFallback}=await import('./live-watch.js');
+ const sol='So11111111111111111111111111111111111111112';
+ const pool={attributes:{address:wallet},relationships:{base_token:{data:{id:'solana_'+mint}},quote_token:{data:{id:'solana_'+sol}}}};
+ const trade={block_timestamp:new Date().toISOString(),from_token_address:mint,to_token_address:sol,from_token_amount:'50',to_token_amount:'1'};
+ const request=async url=>({data:url.endsWith('/trades')?[{attributes:trade}]:[pool]});
+ assert.equal(await priceFallback(mint,'SOL',request),.02);
+ Object.assign(trade,{from_token_address:sol,to_token_address:mint,from_token_amount:'1',to_token_amount:'50'});
+ assert.equal(await priceFallback(mint,'SOL',request),.02);
+ trade.block_timestamp=new Date(Date.now()-180000).toISOString();
+ assert.equal(await priceFallback(mint,'SOL',request),null);
+});
