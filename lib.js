@@ -27,7 +27,9 @@ export async function loadToken(mint,{key,maxPages=50,f=fetch}){
   const best=pairs?.filter(p=>p.baseToken?.address===mint).sort((a,b)=>(b.liquidity?.usd||0)-(a.liquidity?.usd||0))||[];
   const sum=k=>best.length?Object.fromEntries(['buys','sells'].map(d=>[d,best.reduce((t,p)=>t+(p.txns?.[k]?.[d]||0),0)])):null;
   const p=best[0];
-  return{mint,name:p?.baseToken.name??null,symbol:p?.baseToken.symbol??null,price:p?.priceUsd??null,marketCap:p?.marketCap??null,
+  return{mint,name:p?.baseToken.name??null,symbol:p?.baseToken.symbol??null,price:p?.priceUsd??null,
+    quoteUnit:({'So11111111111111111111111111111111111111112':'SOL','EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v':'USDC'})[p?.quoteToken?.address]??null,
+    quotePrice:Number(p?.priceNative)||null,marketCap:p?.marketCap??null,
     trades:{m5:sum('m5'),h1:sum('h1'),h24:sum('h24')},updated:Date.now(),
     ...summarize(accounts,supply,best.map(x=>x.pairAddress),complete)};
 }
