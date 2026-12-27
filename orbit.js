@@ -114,11 +114,19 @@ function paintProfit(el,owner){
  const known=Number.isFinite(pnl?.value);
  const value=known?pnl.value:0;
  const figure=known?(value>0?'+':value<0?'−':'')+(pnl.unit==='USD'?'$':'')+Math.abs(value).toLocaleString('en',{maximumSignificantDigits:4})+(pnl.unit==='USD'?'':' '+pnl.unit):'—';
- el.textContent=figure;
+ const name=holderName(owner);
+ if(name==='BIG money'){
+  const label=document.createElement('span'), amount=document.createElement('b');
+  label.textContent=name;
+  label.style.cssText='font-size:.82em;white-space:nowrap;color:#fff';
+  amount.textContent=figure;
+  el.style.placeContent='center';
+  el.replaceChildren(label,amount);
+ }else el.textContent=figure;
  el.style.color=value>0?'#b7ffd9':value<0?'#ffd0c7':'#edf4ff';
  el.title=holderName(owner)+' · '+(known?figure:t('الربح والخسارة غير متاحين','P&L unavailable'));
  el.setAttribute('aria-label',el.title);
- return figure.length;
+ return name==='BIG money'?Math.max(7,figure.length):figure.length;
 }
 function plot(){
  const area=$('sky'), layer=$('orbs'), w=area.clientWidth,h=area.clientHeight;
