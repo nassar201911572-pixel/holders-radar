@@ -27,6 +27,25 @@ export function fill(tx,wallet){
   if(!address(mint)||!Number.isFinite(cash)||!Number.isFinite(qty)||!(side==='buy'?qty>0&&cash<0:qty<0&&cash>0))return null;
   return {mint,qty,cash,unit:d.usdc?'USDC':'SOL',side,time:tx.blockTime};
 }
+// Pump public IDL: the mint is account 0; the launching user is 7 or 5.
+function launchedMint(tx,wallet){
+  if(!tx?.meta||tx.meta.err)return null;
+  const message=tx.transaction.message;
+  if(!message.accountKeys.some(k=>k.signer&&k.pubkey===wallet))return null;
+  const alphabet='123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+  const instructions=[...(message.instructions||[]),...(tx.meta.innerInstructions||[]).flatMap(g=>g.instructions)];
+  for(const ix of instructions){
+    if(ix.programId!=='6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P'||!Array.isArray(ix.accounts)||!ix.data||ix.data.length>1800)continue;
+    let value=0n;
+    for(const c of ix.data){const digit=alphabet.indexOf(c);if(digit<0){value=0n;break;}value=value*58n+BigInt(digit);}
+    if(ix.data.startsWith('1'))continue;
+    const hex=value.toString(16);
+    const prefix=(hex.length%2?'0'+hex:hex).slice(0,16);
+    const userIndex=prefix==='181ec828051c0777'?7:prefix==='d6904cec5f8b31b4'?5:-1;
+    if(ix.accounts[userIndex]===wallet&&address(ix.accounts[0]))return ix.accounts[0];
+  }
+  return null;
+}
 async function json(url,options){
   const r=await fetch(url,{...options,signal:AbortSignal.timeout(12000)});
   if(!r.ok)throw Error('Source unavailable');
@@ -48,12 +67,14 @@ export function rpcClient(key,request=json){
 }
 export function watcher(db,rpc,base,notify){
   db.exec(`CREATE TABLE IF NOT EXISTS watch_users(chat TEXT PRIMARY KEY,wallet TEXT NOT NULL,cursor TEXT,epoch TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS watch_launches(epoch TEXT,sig TEXT,mint TEXT,sent INTEGER DEFAULT 0,PRIMARY KEY(epoch,sig,mint));
   CREATE TABLE IF NOT EXISTS watch_rooms(ticket TEXT PRIMARY KEY,epoch TEXT NOT NULL,mint TEXT NOT NULL,UNIQUE(epoch,mint));
   CREATE TABLE IF NOT EXISTS watch_fills(epoch TEXT,sig TEXT,mint TEXT,qty REAL,cash REAL,unit TEXT,side TEXT,time INTEGER,sent INTEGER DEFAULT 0,PRIMARY KEY(epoch,sig));`);
   const sql=s=>db.prepare(s);
   function clear(chat){
     const old=sql('SELECT epoch FROM watch_users WHERE chat=?').get(chat);
     if(old){
+      sql('DELETE FROM watch_launches WHERE epoch=?').run(old.epoch);
       sql('DELETE FROM watch_rooms WHERE epoch=?').run(old.epoch);
       sql('DELETE FROM watch_fills WHERE epoch=?').run(old.epoch);
       sql('DELETE FROM watch_users WHERE chat=?').run(chat);
@@ -69,9 +90,14 @@ export function watcher(db,rpc,base,notify){
   }
   async function processItem(u,item,advanceCursor){
       if(!sql('SELECT 1 FROM watch_users WHERE epoch=?').get(u.epoch))return;
-      const x=item.err?null:fill(await rpc('getTransaction',[item.signature,{encoding:'jsonParsed',maxSupportedTransactionVersion:1,commitment:'confirmed'}]),u.wallet);
+      const tx=item.err?null:await rpc('getTransaction',[item.signature,{encoding:'jsonParsed',maxSupportedTransactionVersion:1,commitment:'confirmed'}]);
+      const mint=launchedMint(tx,u.wallet),x=fill(tx,u.wallet);
       atomic(()=>{
         if(!sql('SELECT 1 FROM watch_users WHERE epoch=?').get(u.epoch))return;
+        if(mint){
+          sql('INSERT OR IGNORE INTO watch_rooms VALUES(?,?,?)').run(randomBytes(32).toString('hex'),u.epoch,mint);
+          sql('INSERT OR IGNORE INTO watch_launches(epoch,sig,mint) VALUES(?,?,?)').run(u.epoch,item.signature,mint);
+        }
         if(x){
           if(x.side==='buy')sql('INSERT OR IGNORE INTO watch_rooms VALUES(?,?,?)').run(randomBytes(32).toString('hex'),u.epoch,x.mint);
           sql('INSERT OR IGNORE INTO watch_fills(epoch,sig,mint,qty,cash,unit,side,time) VALUES(?,?,?,?,?,?,?,?)').run(u.epoch,item.signature,x.mint,x.qty,x.cash,x.unit,x.side,x.time);
@@ -101,7 +127,13 @@ export function watcher(db,rpc,base,notify){
     }
   }
   async function deliver(u){
-    const rows=sql("SELECT f.*,r.ticket FROM watch_fills f JOIN watch_rooms r USING(epoch,mint) WHERE epoch=? AND sent=0 AND side='buy' ORDER BY f.rowid").all(u.epoch);
+    const launches=sql('SELECT l.sig,l.mint,r.ticket FROM watch_launches l JOIN watch_rooms r USING(epoch,mint) WHERE l.epoch=? AND l.sent=0').all(u.epoch);
+    for(const x of launches){
+      if(!sql('SELECT 1 FROM watch_users WHERE epoch=?').get(u.epoch))return;
+      await notify(u.chat,'🆕 رُصد إطلاق عملتك على Pump.fun\n'+x.mint+'\nرابط الرادار الخاص:\n'+new URL('/position',base).href+'#'+x.ticket);
+      sql('UPDATE watch_launches SET sent=1 WHERE epoch=? AND sig=? AND mint=?').run(u.epoch,x.sig,x.mint);
+    }
+    const rows=sql("SELECT f.*,r.ticket FROM watch_fills f JOIN watch_rooms r USING(epoch,mint) WHERE epoch=? AND sent=0 AND side='buy' AND NOT EXISTS(SELECT 1 FROM watch_launches l WHERE l.epoch=f.epoch AND l.sig=f.sig AND l.mint=f.mint) ORDER BY f.rowid").all(u.epoch);
     for(const x of rows){
       if(!sql('SELECT 1 FROM watch_users WHERE epoch=?').get(u.epoch))return;
       await notify(u.chat,'🟢 رُصد شراء على Pump.fun / PumpSwap\n'+x.mint+'\nصافي المدفوع '+Math.abs(x.cash).toPrecision(5)+' '+x.unit+'\nرابط صفقتك الخاص (احتفظ به لنفسك):\n'+new URL('/position',base).href+'#'+x.ticket);
