@@ -123,6 +123,7 @@ function paintProfit(el,owner){
   el.style.placeContent='center';
   el.replaceChildren(label,amount);
  }else el.textContent=figure;
+ el.dataset.result=value>0?'gain':value<0?'loss':'neutral';
  el.style.color=value>0?'#b7ffd9':value<0?'#ffd0c7':'#edf4ff';
  el.title=holderName(owner)+' · '+(known?figure:t('الربح والخسارة غير متاحين','P&L unavailable'));
  el.setAttribute('aria-label',el.title);
@@ -165,6 +166,7 @@ function plot(){
 
  }
  const focus=list.find(x=>x.owner===selected);
+ $('shareFill').style.width=Math.min(100,Math.max(0,focus?.pct||0))+'%';
  $('detail').textContent=focus?holderName(focus.owner)+' · '+num(focus.pct,4)+'%':t('بيانات الملكية غير متاحة','Ownership data unavailable');
 }
 function render(){
@@ -172,6 +174,7 @@ function render(){
  buyerDetails();
  document.documentElement.lang=english?'en':'ar';document.documentElement.dir=english?'ltr':'rtl';
  translations.forEach(([el,ar,en])=>el.textContent=english?en:ar);
+ $('expand').textContent=document.body.classList.contains('mapExpanded')?t('تصغير','Collapse'):t('توسيع','Expand');
  $('lang').textContent=t('English','عربي');$('mode').textContent=preview?t('محاكاة · بيانات افتراضية','Simulation · fictional data'):t('صفقة خاصة','Private position');
  $('pause').textContent=paused?t('تحريك','Animate'):t('تثبيت الحركة','Freeze motion');$('sky').classList.toggle('paused',paused);
  $('symbol').textContent=data?.market?.symbol||t('صفقتي','My position');
@@ -239,7 +242,21 @@ function coinAddress(input){
  const size=value.match(/^1*/)[0].length+(n?Math.ceil(n.toString(16).length/2):0);
  return size===32?value:null;
 }
-$('openCoin').hidden=!(preview||publicView);
+$('pickCoin').hidden=!(preview||publicView);
+$('pickCoin').onclick=()=>{
+ const form=$('openCoin');
+ form.hidden=!form.hidden;
+ $('pickCoin').setAttribute('aria-expanded',String(!form.hidden));
+ if(!form.hidden)$('coin').focus();
+};
+function toggleMap(){
+ const expanded=document.body.classList.toggle('mapExpanded');
+ $('expand').setAttribute('aria-pressed',String(expanded));
+ $('expand').textContent=expanded?t('تصغير','Collapse'):t('توسيع','Expand');
+ $('expand').focus();
+}
+$('expand').onclick=toggleMap;
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.body.classList.contains('mapExpanded'))toggleMap();});
 $('openCoin').onsubmit=e=>{
  e.preventDefault();
  const mint=coinAddress($('coin').value);
