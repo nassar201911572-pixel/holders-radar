@@ -35,7 +35,7 @@ export function streamHub(rpc){
                 if(!supply)supply=Number((await rpc('getTokenSupply',[mint,{commitment:'confirmed'}])).value.uiAmountString);
                 const accounts=await rpc('getTokenAccountsByOwner',[trade.wallet,{mint},{encoding:'jsonParsed',commitment:'confirmed',minContextSlot:tx.slot}]);
                 const balance=accounts.value.reduce((sum,a)=>sum+Number(a.account.data.parsed.info.tokenAmount.uiAmountString),0);
-                if(supply>0&&Number.isFinite(balance))publish('holding',{owner:trade.wallet,pct:100*balance/supply,slot:accounts.context.slot,tradeTime:trade.time,at:Date.now()});
+                if(supply>0&&Number.isFinite(balance))publish('holding',{owner:trade.wallet,balance,pct:100*balance/supply,slot:accounts.context.slot,tradeTime:trade.time,at:Date.now()});
               }catch{}
             }
           }catch{ /* Confirmed signatures can precede readable transactions. Retry next pass. */ }
