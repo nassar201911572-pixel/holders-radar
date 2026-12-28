@@ -33,17 +33,35 @@ async function checkpoint(){if(durable)await durable.save();}
 const live=watcher(db,rpc,base,async(chat,text,closed)=>{
   await checkpoint();
   if(closed){
-    const photo=await card(closed);
-    {
+    const markup={inline_keyboard:[[{text:'Pump.fun',url:'https://pump.fun/coin/'+closed.mint}]]};
+    let photo;
+    try{
+      photo=await card(closed);
+    }catch{
+      console.warn('Closing card render unavailable; using scene');
+    }
+    const sendPhoto=async(bytes,type,filename)=>{
       const form=new FormData();
-      form.set('chat_id',chat);form.set('caption',text);
-      form.set('photo',new Blob([photo],{type:'image/png'}),'result.png');
-      form.set('reply_markup',JSON.stringify({inline_keyboard:[[{text:'Pump.fun',url:'https://pump.fun/coin/'+closed.mint}]]}));
+      form.set('chat_id',chat);
+      form.set('caption',text);
+      form.set('photo',new Blob([bytes],{type}),filename);
+      form.set('reply_markup',JSON.stringify(markup));
       const response=await fetch('https://api.telegram.org/bot'+bot+'/sendPhoto',{method:'POST',body:form,signal:AbortSignal.timeout(40000)});
       const result=await response.json();
+      if(!result.ok)console.warn('Closing photo rejected',Number(result.error_code)||response.status);
+      return result;
+    };
+    if(photo){
+      const result=await sendPhoto(photo,'image/png','result.png');
       if(result.ok)return result.result;
-      throw Error('Closing photo pending');
+      if(result.error_code!==400)throw Error('Closing photo pending');
     }
+    const scene=(closed.rowid||0)%3;
+    const image=await readFile(new URL('./card-art/scene-'+scene+'.jpg',import.meta.url));
+    const fallback=await sendPhoto(image,'image/jpeg','result.jpg');
+    if(fallback.ok)return fallback.result;
+    if(fallback.error_code!==400)throw Error('Closing photo pending');
+    return telegram('sendMessage',{chat_id:chat,text,reply_markup:markup});
   }
   return telegram('sendMessage',{chat_id:chat,text,disable_web_page_preview:true});
 },undefined,checkpoint);
