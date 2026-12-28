@@ -14,6 +14,7 @@ export function swaps(tx,mint){
 export function streamHub(rpc){
   const feeds=new Map();
   function start(mint){
+    const balances=new Map(), waiting=new Map();
     const clients=new Set(),seen=new Set(),pending=new Set(),history=[];
     let stopped=false,working=false,polling=false,socket,supply=0,lastPoll=0,online=false;
     function publish(kind,body){for(const res of clients)res.write('event: '+kind+'\ndata: '+JSON.stringify(body)+'\n\n');}
@@ -31,15 +32,26 @@ export function streamHub(rpc){
             if(seen.size>1000)seen.delete(seen.values().next().value);
             for(const trade of swaps(tx,mint)){
               history.unshift(trade);if(history.length>30)history.pop();publish('trade',trade);
-              // Aggregate all token accounts owned by the trader. A partial sale retains a bubble.
-              try{
-                if(!supply)supply=Number((await rpc('getTokenSupply',[mint,{commitment:'confirmed'}])).value.uiAmountString);
-                const accounts=await rpc('getTokenAccountsByOwner',[trade.wallet,{mint},{encoding:'jsonParsed',commitment:'confirmed',minContextSlot:tx.slot}]);
-                const balance=accounts.value.reduce((sum,a)=>sum+Number(a.account.data.parsed.info.tokenAmount.uiAmountString),0);
-                if(supply>0&&Number.isFinite(balance))publish('holding',{owner:trade.wallet,balance,pct:100*balance/supply,slot:accounts.context.slot,tradeTime:trade.time,at:Date.now()});
-              }catch{}
+              const prior=waiting.get(trade.wallet);
+              if(!prior || trade.slot>=prior.slot)waiting.set(trade.wallet,trade);
             }
           }catch{ /* Confirmed signatures can precede readable transactions. Retry next pass. */ }
+        }
+        for(const [wallet,trade] of [...waiting].slice(0,12)){
+          if(stopped)break;
+          waiting.delete(wallet);
+          try{
+            if(!supply)supply=Number((await rpc('getTokenSupply',[mint,{commitment:'confirmed'}])).value.uiAmountString);
+            const accounts=await rpc('getTokenAccountsByOwner',[wallet,{mint},{encoding:'jsonParsed',commitment:'confirmed',minContextSlot:trade.slot}]);
+            const balance=accounts.value.reduce((sum,a)=>sum+Number(a.account.data.parsed.info.tokenAmount.uiAmountString),0);
+            if(!(supply>0 && Number.isFinite(balance)))throw Error('Balance unavailable');
+            const holding={owner:wallet,balance,pct:100*balance/supply,slot:accounts.context.slot,tradeTime:trade.time,at:Date.now()};
+            balances.delete(wallet);balances.set(wallet,holding);
+            if(balances.size>300)balances.delete(balances.keys().next().value);
+            publish('holding',holding);
+          }catch{
+            if(Date.now()-Date.parse(trade.time)<90000)waiting.set(wallet,trade);
+          }
         }
       }finally{working=false;}
     }
@@ -71,7 +83,7 @@ export function streamHub(rpc){
       if(Date.now()-lastPoll>(online?18000:3000)){lastPoll=Date.now();void poll();}
     },1000);
     const heartbeat=setInterval(()=>{for(const res of clients)res.write(': ping\n\n');if(!socket||socket.readyState===3)connect();},20000);
-    return {clients,history,close(){stopped=true;clearInterval(timer);clearInterval(heartbeat);socket?.close();}};
+    return {clients,history,balances,close(){stopped=true;clearInterval(timer);clearInterval(heartbeat);socket?.close();}};
   }
   return (req,res,mint)=>{
     if(!address(mint)||(!feeds.has(mint)&&feeds.size>=16)){res.writeHead(503);res.end();return;}
@@ -80,6 +92,7 @@ export function streamHub(rpc){
     res.writeHead(200,{'content-type':'text/event-stream','cache-control':'no-store','x-accel-buffering':'no'});res.write(': connected\n\n');
     f.clients.add(res);
     for(const x of f.history.slice().reverse())res.write('event: trade\ndata: '+JSON.stringify(x)+'\n\n');
+    for(const h of f.balances.values())if(Date.now()-h.at<90000)res.write('event: holding\ndata: '+JSON.stringify(h)+'\n\n');
     res.on('close',()=>{f.clients.delete(res);if(!f.clients.size){f.close();feeds.delete(mint);}});
   };
 }

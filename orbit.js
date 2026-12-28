@@ -14,7 +14,7 @@ const personal=owner=>Boolean(data?.wallet && owner===data.wallet);
 const holderName=owner=>{
  const label=holderLabel(owner);
  if(label==='BIG money'||(preview&&owner==='Orbit 3'))return 'BIG money';
- return personal(owner)?data.displayName||t('محفظتي','My wallet'):label;
+ return personal(owner)?data.displayName||label:label;
 };
 const translations=[...document.querySelectorAll('[data-en]')].map(el=>[el,el.textContent,el.dataset.en]);
 const buyers=new Map();
@@ -100,28 +100,36 @@ function bubbleProfit(owner){
   const examples=[2,-3.5,-20,1.75,0,-1,0.8,4,-2.6,0.12,-0.8,1.1,0.4,0];
   return {value:examples[Number(owner.split(' ')[1])-1],unit:'USD'};
  }
- if(stale||denied)return null;
+ const balanceReason=t('بانتظار الرصيد','Awaiting balance');
+ const priceReason=t('بانتظار السعر','Awaiting price');
+ const basisReason=t('سجل شراء ناقص','Missing cost basis');
+ if(denied||stale)return {reason:t('تعذّر التحديث','Update unavailable')};
  if(personal(owner)){
-  if(Date.now()-data.at<90000 && data.pnl)return data.pnl;
-  if(data.fills?.length && data.fills.length<50 && Number.isFinite(data.balance)){
+  if(Date.now()-data.at>=90000)return {reason:t('بانتظار التحديث','Awaiting update')};
+  if(Number.isFinite(data.pnl?.value))return data.pnl;
+  if(!Number.isFinite(data.balance))return {reason:balanceReason};
+  if(data.fills?.length && data.fills.length<50){
    const fills=data.fills, unit=fills[0].unit;
    const qty=fills.reduce((sum,x)=>sum+x.qty,0);
-   const price=snapshot?.quoteUnit===unit && Date.now()-snapshot.updated<90000?snapshot.quotePrice:null;
-   if(price>0 && fills.every(x=>x.unit===unit) && Math.abs(qty-data.balance)<=Math.max(1e-9,data.balance*1e-10))
-    return {unit,value:data.balance*price+fills.reduce((sum,x)=>sum+x.cash,0)};
+   if(fills.every(x=>x.unit===unit) && Math.abs(qty-data.balance)<=Math.max(1e-9,data.balance*1e-10)){
+    const price=snapshot?.quoteUnit===unit && Date.now()-snapshot.updated<90000?snapshot.quotePrice:null;
+    if(price>0)return {unit,value:data.balance*price+fills.reduce((sum,x)=>sum+x.cash,0)};
+    return {reason:priceReason};
+   }
   }
-  return null;
+  return {reason:data.pnlStatus==='price'?priceReason:basisReason};
  }
  const holding=freshHoldings.get(owner);
- if(!holding||Date.now()-holding.at>90000||!Number.isFinite(holding.balance))return null;
+ if(!holding||Date.now()-holding.at>90000||!Number.isFinite(holding.balance))return {reason:balanceReason};
  const fills=recentTrades.filter(x=>x.wallet===owner);
- if(!fills.length||fills.some(x=>x.slot>holding.slot||x.unit!==fills[0].unit))return null;
+ if(fills.some(x=>x.slot>holding.slot))return {reason:balanceReason};
+ if(!fills.length||fills.some(x=>x.unit!==fills[0].unit))return {reason:basisReason};
  const qty=fills.reduce((total,x)=>total+x.qty,0);
- if(Math.abs(qty-holding.balance)>Math.max(1e-9,holding.balance*1e-10))return null;
+ if(Math.abs(qty-holding.balance)>Math.max(1e-9,holding.balance*1e-10))return {reason:basisReason};
  const unit=fills[0].unit;
  const price=snapshot?.quoteUnit===unit&&Date.now()-snapshot.updated<90000?snapshot.quotePrice:
    data?.market&&Date.now()-data.market.at<90000?data.market[unit.toLowerCase()]:null;
- if(!(price>0))return null;
+ if(!(price>0))return {reason:priceReason};
  return {value:holding.balance*price+fills.reduce((total,x)=>total+x.cash,0),unit};
 }
 function paintProfit(el,owner){
@@ -130,27 +138,26 @@ function paintProfit(el,owner){
  const value=known?pnl.value:0;
  const figure=known?(value>0?'+':value<0?'−':'')+(pnl.unit==='USD'?'$':'')+Math.abs(value).toLocaleString('en',{maximumSignificantDigits:4})+(pnl.unit==='USD'?'':' '+pnl.unit):'—';
  const name=holderName(owner);
- if(personal(owner)||name==='BIG money'){
-  const label=document.createElement('span'), amount=document.createElement('b');
-  label.textContent=name;label.dir='auto';
-  label.style.cssText='font-size:.82em;white-space:nowrap;color:#fff;overflow:hidden;text-overflow:ellipsis;max-width:90%';
-  amount.textContent=known?figure:t('غير متاح','Unavailable');
-  el.style.placeContent='center';
-  el.replaceChildren(label,amount);
- }else el.textContent=figure;
+ const label=document.createElement('span'),amount=document.createElement('b');
+ label.textContent=name;label.dir='auto';
+ label.style.cssText='font-size:.85em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%';
+ amount.textContent=known?figure:pnl?.reason||t('بانتظار البيانات','Awaiting data');
+ amount.dir=known?'ltr':'auto';
+ el.style.placeContent='center';
+ el.replaceChildren(label,amount);
  el.dataset.result=value>0?'gain':value<0?'loss':'neutral';
  el.style.color=value>0?'#b7ffd9':value<0?'#ffd0c7':'#edf4ff';
- el.title=holderName(owner)+' · '+(known?figure:t('الربح والخسارة غير متاحين','P&L unavailable'));
+ el.title=name+' · '+amount.textContent;
  el.setAttribute('aria-label',el.title);
- return personal(owner)||name==='BIG money'?Math.max(Math.min(name.length,12),figure.length):figure.length;
+ return Math.max(Math.min(name.length,14),amount.textContent.length);
 }
-let page=0;
+let page=0, peakShare=0;
 $('prevPage').onclick=()=>{page--;plot()};
 $('nextPage').onclick=()=>{page++;plot()};
 function plot(){
  const area=$('sky'), layer=$('orbs'), w=area.clientWidth,h=area.clientHeight;
  const ranked=new Map((snapshot?.bubbles||[]).map(h=>[h.owner,h]));
- for(const h of freshHoldings.values())if(Date.now()-h.at<90000)ranked.set(h.owner,h);
+ for(const h of freshHoldings.values())if((Date.now()-h.at<90000||h.at>=(snapshot?.updated||0)))ranked.set(h.owner,h);
  const positive=[...ranked.values()].filter(x=>x.pct>0);
  const pinned=positive.filter(x=>x.owner===data?.wallet||holderName(x.owner)==='BIG money');
  const others=positive.filter(x=>!pinned.includes(x));
@@ -166,11 +173,12 @@ function plot(){
  const current=new Set(list.map(x=>x.owner));
  for(const el of [...layer.children])if(!current.has(el.dataset.owner)){el.classList.add('exiting');setTimeout(()=>{if(el.classList.contains('exiting'))el.remove()},520);}
  if(!current.has(selected))selected=current.has(data?.wallet)?data.wallet:list[0]?.owner||'';
- const placed=[];let scale=Math.min(w,h)*.29/Math.sqrt(list[0]?.pct||1);
+ peakShare=Math.max(peakShare,list[0]?.pct||0);
+ const placed=[];let scale=Math.min(w,h)*.29/Math.sqrt(peakShare||1);
  for(let attempt=0;attempt<14;attempt++){
   placed.length=0;
   for(const x of list){
-   const r=Math.max(personal(x.owner)||holderName(x.owner)==='BIG money'?29:9,Math.sqrt(x.pct)*scale);
+   const r=Math.max(personal(x.owner)||holderName(x.owner)==='BIG money'?29:20,Math.sqrt(x.pct)*scale);
    let found=false;
    for(let k=0;k<1400;k++){
     const theta=k*2.4,rad=Math.sqrt(k)*.018;
@@ -203,7 +211,7 @@ function plot(){
  }
  const focus=list.find(x=>x.owner===selected);
  $('shareFill').style.width=Math.min(100,Math.max(0,focus?.pct||0))+'%';
- $('detail').textContent=focus?holderName(focus.owner)+' · '+num(focus.pct,4)+'%':t('بيانات الملكية غير متاحة','Ownership data unavailable');
+ $('detail').textContent=focus?([...layer.children].find(el=>el.dataset.owner===focus.owner)?.title||holderName(focus.owner))+' · '+num(focus.pct,4)+'%':t('بيانات الملكية غير متاحة','Ownership data unavailable');
 }
 function render(){
  for(const [owner,entry] of buyers)paintProfit(entry.bubble,owner);
@@ -215,10 +223,7 @@ function render(){
  $('pause').textContent=paused?t('تحريك','Animate'):t('تثبيت الحركة','Freeze motion');$('sky').classList.toggle('paused',paused);
  $('symbol').textContent=data?.market?.symbol||t('صفقتي','My position');
  const ownPnl=data?.wallet?bubbleProfit(data.wallet):null;
- $('pnl').textContent=ownPnl?(ownPnl.value>0?'+':'')+num(ownPnl.value,6)+' '+ownPnl.unit:'—';
- if(personal(data?.wallet)&&!ownPnl){
-  $('pnl').textContent=data.balance==null?t('بانتظار الرصيد','Waiting for balance'):data.pnlStatus==='price'?t('بانتظار سعر حديث','Waiting for a recent price'):t('تكلفة الدخول غير مكتملة','Incomplete cost basis');
- }
+ $('pnl').textContent=Number.isFinite(ownPnl?.value)?(ownPnl.value>0?'+':'')+num(ownPnl.value,6)+' '+ownPnl.unit:ownPnl?.reason||'—';
  $('pnl').className=ownPnl?.value>0?'positive':ownPnl?.value<0?'negative':'';
  $('qty').textContent=data?.balance==null?'—':num(data.balance);
  $('count').textContent=snapshot?.complete?num(snapshot.holders):'—';
