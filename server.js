@@ -1,3 +1,4 @@
+import {basisQueue} from './basis.js';
 import {deliverCard} from './closing-video.js';
 import {rateSource} from './rates.js';
 const solUsdc=rateSource();
@@ -26,6 +27,7 @@ function get(mint){
 }
 const base=process.env.RENDER_EXTERNAL_URL||PUBLIC_URL;
 const rpc=rpcClient(key);
+const basis=basisQueue(rpc);
 const streamTrades=streamHub(rpc);
 const telegram=async(method,body={})=>{
   const res=await fetch('https://api.telegram.org/bot'+bot+'/'+method,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(40000)});
@@ -89,6 +91,16 @@ async function positionName(ticket){
   privateNames.set(user.chat,{name,until:Date.now()+(name?3600000:60000)});
   return name;
 }
+const launchQuotes=new Map();
+async function launchPrice(mint,unit){
+ const id=mint+unit;
+ const item=launchQuotes.get(id);
+ if(item&&Date.now()-item.at<12000)return item.promise;
+ if(launchQuotes.size>64)launchQuotes.delete(launchQuotes.keys().next().value);
+ const promise=Promise.race([priceFallback(mint,unit).catch(()=>null),new Promise(r=>setTimeout(()=>r(null),5500))]);
+ launchQuotes.set(id,{at:Date.now(),promise});
+ return promise;
+}
 const recentRooms=new Map();
 setInterval(()=>{for(const [ticket,entry] of recentRooms)if(Date.now()-entry.at>30000)recentRooms.delete(ticket);},60000);
 async function position(ticket){
@@ -99,9 +111,11 @@ async function position(ticket){
     const balance=held.status==='fulfilled'?held.value.value.reduce((sum,a)=>sum+Number(a.account.data.parsed.info.tokenAmount.uiAmountString),0):null;
     let q=quote.status==='fulfilled'?quote.value:null;
     const unit=room.fills[0]?.unit;
-    if(balance>0 && unit && !q?.[unit.toLowerCase()]){
-      const rate=await priceFallback(room.mint,unit).catch(()=>null);
-      if(rate)q={...q,[unit.toLowerCase()]:rate,at:Date.now()};
+    if(!q?.sol&&!q?.usdc||balance>0&&unit&&!q?.[unit.toLowerCase()]){
+      // A creator can open the map before making a first buy.
+      const units=unit?[unit]:['SOL','USDC'];
+      const quotes=await Promise.all(units.map(u=>launchPrice(room.mint,u)));
+      units.forEach((u,i)=>{if(quotes[i]>0)q={...q,[u.toLowerCase()]:quotes[i],at:Date.now()}});
     }
     const pnl=profit(room.fills,balance,q);
     const pnlStatus=!pnl && profit(room.fills,balance,{sol:1,usdc:1})?'price':null;
@@ -133,6 +147,17 @@ const server=http.createServer(async(req,res)=>{
   const ip=req.headers['x-forwarded-for']?.split(',').pop().trim()||req.socket.remoteAddress;
   hits.set(ip,(hits.get(ip)||0)+1);
   if(hits.get(ip)>30)return send(429,'{"error":"طلبات كثيرة، انتظر دقيقة"}');
+  }
+  if(path.startsWith('/api/basis/')){
+    res.setHeader('cache-control','no-store');
+    const mint=path.slice('/api/basis/'.length);
+    const c=cache.get(mint);
+    if(!c||Date.now()-c.at>90000)return send(404,'[]');
+    const owners=new URL(req.url,'http://localhost').searchParams.get('owners')?.split(',')||[];
+    try{
+      const token=await c.p;
+      return send(200,JSON.stringify(basis(mint,token.bubbles,owners.filter(address))));
+    }catch{return send(503,'[]')}
   }
   if(path==='/api/sol-usdc'){
     res.setHeader('cache-control','no-store');
@@ -228,3 +253,4 @@ async function startWatcher(){
   setInterval(()=>scan().catch(()=>console.warn('Wallet scan delayed')),15000);
 }
 if(bot)void startWatcher();
+

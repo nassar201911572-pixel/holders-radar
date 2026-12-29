@@ -1,4 +1,4 @@
-import {asUsdc,formatUsdc} from './usdc.js';
+import {asUsdc,formatUsdc,markPosition} from './usdc.js?v=cost2';
 import {holderLabel} from './holder-label.js';
 const $=id=>document.getElementById(id);
 const params=new URLSearchParams(location.search);
@@ -43,7 +43,7 @@ function showBuyer(trade){
  let entry=buyers.get(id);
  if(entry&&time<=entry.time)return;
  if(!entry){
-  const bubble=document.createElement('button');bubble.type='button';bubble.onclick=()=>{chosenBuyer=id;buyerDetails();};
+  const bubble=document.createElement('button');bubble.type='button';bubble.onclick=()=>{chosenBuyer=id;nextCheck=0;buyerDetails();};
   bubble.className='buyerBubble';bubble.dir='ltr';bubble.textContent=holderName(id);
   entry={bubble};buyers.set(id,entry);
  }
@@ -79,6 +79,11 @@ function connectStream(mint){
   const trade=JSON.parse(e.data);
   if(recentTrades.some(x=>x.sig===trade.sig&&x.wallet===trade.wallet))return;
   showBuyer(trade);
+  const book=observed.get(trade.wallet)||new Map();
+  book.set(trade.sig,trade);
+  if(book.size>120)book.delete(book.keys().next().value);
+  observed.set(trade.wallet,book);
+  if(observed.size>1500)observed.delete(observed.keys().next().value);
   if(Date.now()-Date.parse(trade.time)<30000){
    const pulse=$('pulse');pulse.textContent=(trade.side==='buy'?t('شراء','Buy'):t('بيع','Sell'))+' · '+holderName(trade.wallet)+' · '+num(Math.abs(trade.qty));
    pulse.className=trade.side==='buy'?'positive':'negative';pulse.hidden=false;
@@ -91,6 +96,7 @@ function connectStream(mint){
   const h=JSON.parse(e.data);
   if((freshHoldings.get(h.owner)?.slot||0)>h.slot)return;
   freshHoldings.set(h.owner,h);
+  if(h.pct===0)observed.delete(h.owner);
   if(h.pct===0)removeBuyer(h.owner, h.tradeTime?Date.parse(h.tradeTime):h.at);
   if(freshHoldings.size>300)freshHoldings.delete(freshHoldings.keys().next().value);
   render();
@@ -107,6 +113,28 @@ async function refreshRate(){
 function bubbleProfit(owner){
  return asUsdc(nativeProfit(owner),fx)??{reason:t('بانتظار سعر USDC','Awaiting USDC rate')};
 }
+const costs=new Map();
+let visible=[],inflight=false,nextCheck=0,lastCheck=0;
+const observed=new Map();
+async function checkCosts(){
+ if(denied||preview||!snapshot||!visible.length||inflight||Date.now()-lastCheck<4200||Date.now()<nextCheck)return;
+ const current=snapshot;
+ const owners=visible.filter(owner=>!personal(owner)||!Number.isFinite(data?.pnl?.value));
+ if(chosenBuyer&&!owners.includes(chosenBuyer)){owners.unshift(chosenBuyer);owners.length=Math.min(18,owners.length);}
+ if(!owners.length)return;
+ inflight=true;lastCheck=Date.now();
+ try{
+  const res=await fetch('/api/basis/'+current.mint+'?owners='+owners.join(','),{cache:'no-store',signal:AbortSignal.timeout(7000)});
+  if(!res.ok)throw Error();
+  const rows=await res.json();
+  if(denied||current!==snapshot)return;
+  for(const x of rows)costs.set(x.owner,{...x,at:Date.now()});
+  nextCheck=Date.now()+(rows.some(x=>x.reason==='loading')?4500:16000);
+  render();
+ }catch{nextCheck=Date.now()+9000}
+ finally{inflight=false}
+}
+if(!preview)setInterval(checkCosts,1000);
 function nativeProfit(owner){
  if(preview){
   const examples=[2,-3.5,-20,1.75,0,-1,0.8,4,-2.6,0.12,-0.8,1.1,0.4,0];
@@ -115,34 +143,38 @@ function nativeProfit(owner){
  const balanceReason=t('بانتظار الرصيد','Awaiting balance');
  const priceReason=t('بانتظار السعر','Awaiting price');
  const basisReason=t('سجل شراء ناقص','Missing cost basis');
- if(denied||stale)return {reason:t('تعذّر التحديث','Update unavailable')};
- if(personal(owner)){
-  if(Date.now()-data.at>=90000)return {reason:t('بانتظار التحديث','Awaiting update')};
-  if(Number.isFinite(data.pnl?.value))return data.pnl;
-  if(!Number.isFinite(data.balance))return {reason:balanceReason};
-  if(data.fills?.length && data.fills.length<50){
-   const fills=data.fills, unit=fills[0].unit;
-   const qty=fills.reduce((sum,x)=>sum+x.qty,0);
-   if(fills.every(x=>x.unit===unit) && Math.abs(qty-data.balance)<=Math.max(1e-9,data.balance*1e-10)){
-    const price=snapshot?.quoteUnit===unit && Date.now()-snapshot.updated<90000?snapshot.quotePrice:null;
-    if(price>0)return {unit,value:data.balance*price+fills.reduce((sum,x)=>sum+x.cash,0)};
-    return {reason:priceReason};
-   }
+ if(denied||!data)return {reason:t('تعذّر التحديث','Update unavailable')};
+ const now=Date.now(),mine=personal(owner);
+ if(mine&&!stale&&now-data.at<90000&&Number.isFinite(data.pnl?.value))return data.pnl;
+ const snap=now-snapshot?.updated<90000?snapshot:null;
+ const row=snap?byOwner.get(owner):null;
+ if(row?.pool)return {reason:t('مجمّع','Pool')};
+ const live=freshHoldings.get(owner);
+ const fresh=now-live?.at<90000&&live.at>=(snap?.updated||0)?live:null;
+ const balance=mine&&now-data.at<90000&&data.balance!=null?data.balance:fresh?.balance??row?.balance;
+ const trades=Array.from(observed.get(owner)?.values()||[]);
+ if(!Number.isFinite(balance))return {reason:stale?t('تعذّر التحديث','Update unavailable'):balanceReason};
+ if(trades.some(x=>x.slot>(fresh?.slot||0)&&Date.parse(x.time)>(snap?.updated||0)))return {reason:t('تحديث','Updating')};
+ const cached=costs.get(owner);
+ let cost=now-cached?.at<90000?cached:null;
+ const match=q=>Math.abs(q-balance)<=Math.max(1e-9,balance*1e-10);
+ if(cost?.reason==='transfer'&&!fresh)return {reason:t('تحويل','Transfer')};
+ if(!cost||!match(cost.balance)){
+  const fills=mine&&data.fills?.length&&data.fills.length<50?data.fills:trades;
+  if(fills.length&&match(fills.reduce((v,x)=>v+x.qty,0))){
+   cost={balance,sol:0,usdc:0};
+   for(const f of fills)cost[f.unit.toLowerCase()]+=f.cash;
+  }else{
+   const reasons={transfer:t('تحويل','Transfer'),retry:t('تعذّر الجلب','Retrying'),history:basisReason,loading:t('فحص الشراء','Checking')};
+   return {reason:reasons[cost?.reason]||t('فحص الشراء','Checking')};
   }
-  return {reason:data.pnlStatus==='price'?priceReason:basisReason};
  }
- const holding=freshHoldings.get(owner);
- if(!holding||Date.now()-holding.at>90000||!Number.isFinite(holding.balance))return {reason:balanceReason};
- const fills=recentTrades.filter(x=>x.wallet===owner);
- if(fills.some(x=>x.slot>holding.slot))return {reason:balanceReason};
- if(!fills.length||fills.some(x=>x.unit!==fills[0].unit))return {reason:basisReason};
- const qty=fills.reduce((total,x)=>total+x.qty,0);
- if(Math.abs(qty-holding.balance)>Math.max(1e-9,holding.balance*1e-10))return {reason:basisReason};
- const unit=fills[0].unit;
- const price=snapshot?.quoteUnit===unit&&Date.now()-snapshot.updated<90000?snapshot.quotePrice:
-   data?.market&&Date.now()-data.market.at<90000?data.market[unit.toLowerCase()]:null;
- if(!(price>0))return {reason:priceReason};
- return {value:holding.balance*price+fills.reduce((total,x)=>total+x.cash,0),unit};
+ const last=recentTrades.find(x=>x.qty&&x.cash&&now-Date.parse(x.time)<90000);
+ const quotes=[data.market,snap?.quoteUnit?{at:snap.updated,[snap.quoteUnit.toLowerCase()]:snap.quotePrice}:null,
+  last?{at:Date.parse(last.time),[last.unit.toLowerCase()]:Math.abs(last.cash/last.qty)}:null];
+ const result=markPosition(cost,quotes,fx);
+ if(result)return result;
+ return {reason:quotes.some(q=>q?.sol>0||q?.usdc>0)?t('سعر USDC','USDC rate'):priceReason};
 }
 function paintProfit(el,owner){
  const pnl=bubbleProfit(owner);
@@ -171,8 +203,8 @@ $('nextPage').onclick=()=>{page++;plot()};
 function plot(){
  const area=$('sky'), layer=$('orbs'), w=area.clientWidth,h=area.clientHeight;
  const ranked=new Map((snapshot?.bubbles||[]).map(h=>[h.owner,h]));
- for(const h of freshHoldings.values())if((Date.now()-h.at<90000||h.at>=(snapshot?.updated||0)))ranked.set(h.owner,h);
- const positive=[...ranked.values()].filter(x=>x.pct>0);
+ for(const h of freshHoldings.values())if(Date.now()-h.at<90000&&h.at>=(snapshot?.updated||0))ranked.set(h.owner,h);
+ const positive=[...ranked.values()].filter(x=>x.pct>0&&!x.pool);
  const pinned=positive.filter(x=>x.owner===data?.wallet||holderName(x.owner)==='BIG money');
  const others=positive.filter(x=>!pinned.includes(x));
  others.sort((a,b)=>(buyers.get(b.owner)?.time||0)-(buyers.get(a.owner)?.time||0)||b.pct-a.pct);
@@ -185,6 +217,8 @@ function plot(){
  $('nextPage').disabled=page===pages-1;
  const list=[...pinned,...others.slice(page*capacity,(page+1)*capacity)].sort((a,b)=>b.pct-a.pct);
  const current=new Set(list.map(x=>x.owner));
+ const ids=[...current];
+ if(ids.join()!==visible.join()){visible=ids;nextCheck=0;}
  for(const el of [...layer.children])if(!current.has(el.dataset.owner)){el.classList.add('exiting');setTimeout(()=>{if(el.classList.contains('exiting'))el.remove()},520);}
  if(!current.has(selected))selected=current.has(data?.wallet)?data.wallet:list[0]?.owner||'';
  peakShare=Math.max(peakShare,list[0]?.pct||0);
@@ -227,7 +261,11 @@ function plot(){
  $('shareFill').style.width=Math.min(100,Math.max(0,focus?.pct||0))+'%';
  $('detail').textContent=focus?([...layer.children].find(el=>el.dataset.owner===focus.owner)?.title||holderName(focus.owner))+' · '+num(focus.pct,4)+'%':t('بيانات الملكية غير متاحة','Ownership data unavailable');
 }
+let indexed,byOwner=new Map();
 function render(){
+ if(indexed!==snapshot){
+  indexed=snapshot;byOwner=new Map((snapshot?.bubbles||[]).map(h=>[h.owner,h]));
+ }
  for(const [owner,entry] of buyers)paintProfit(entry.bubble,owner);
  buyerDetails();
  document.documentElement.lang=english?'en':'ar';document.documentElement.dir=english?'ltr':'rtl';
@@ -265,7 +303,7 @@ function render(){
 async function map(mint){
  if(loadingMap||Date.now()-lastMap<60000)return;
  loadingMap=true;lastMap=Date.now();
- try{const r=await fetch('/api/token/'+encodeURIComponent(mint));if(!r.ok)throw Error();const result=await r.json();if(!denied&&data?.mint===mint)snapshot=result;}
+ try{const r=await fetch('/api/token/'+encodeURIComponent(mint));if(!r.ok)throw Error();const result=await r.json();if(!denied&&data?.mint===mint){snapshot=result;nextCheck=0;}}
  catch{snapshot=null;}finally{loadingMap=false;render();}
 }
 async function refresh(){
@@ -274,7 +312,7 @@ async function refresh(){
   $('mine').hidden=true;
   if(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)){
    connectStream(mint);data={mint,market:{symbol:short(mint)}};
-   try{const r=await fetch('/api/token/'+mint);if(!r.ok)throw Error();snapshot=await r.json();data.market.symbol=snapshot.symbol||short(mint);data.at=snapshot.updated;stale=false;}catch{snapshot=null;stale=true;}
+   try{const r=await fetch('/api/token/'+mint);if(!r.ok)throw Error();snapshot=await r.json();nextCheck=0;data.market.symbol=snapshot.symbol||short(mint);data.at=snapshot.updated;stale=false;}catch{snapshot=null;stale=true;}
    render();setTimeout(refresh,60000);
   }else{stale=true;render();}
   return;

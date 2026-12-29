@@ -15,7 +15,7 @@ async function json(f,url,body){
 }
 export async function loadToken(mint,{key,maxPages=50,f=fetch}){
   const rpc=async(method,params)=>{const j=await json(f,`https://mainnet.helius-rpc.com/?api-key=${key}`,{jsonrpc:'2.0',id:1,method,params});if(j.error)throw Error(j.error.message);return j.result};
-  const supply=(await rpc('getTokenSupply',[mint])).value.amount;
+  const {amount:supply,decimals}= (await rpc('getTokenSupply',[mint])).value;
   const accounts=[];let complete=false;
   for(let page=1;page<=maxPages;page++){
     const list=(await rpc('getTokenAccounts',{mint,page,limit:1000})).token_accounts||[];
@@ -27,9 +27,17 @@ export async function loadToken(mint,{key,maxPages=50,f=fetch}){
   const best=pairs?.filter(p=>p.baseToken?.address===mint).sort((a,b)=>(b.liquidity?.usd||0)-(a.liquidity?.usd||0))||[];
   const sum=k=>best.length?Object.fromEntries(['buys','sells'].map(d=>[d,best.reduce((t,p)=>t+(p.txns?.[k]?.[d]||0),0)])):null;
   const p=best[0];
+  const summary=summarize(accounts,supply,best.map(x=>x.pairAddress),complete);
+  const index=new Map(summary.bubbles.map(h=>[h.owner,h]));
+  for(const a of accounts)if(BigInt(a.amount)>0n){
+    const h=index.get(a.owner);
+    h.balance=(h.balance||0)+Number(a.amount)/10**decimals;
+    h.account=h.account===undefined?a.address:null;
+  }
   return{mint,name:p?.baseToken.name??null,symbol:p?.baseToken.symbol??null,price:p?.priceUsd??null,
     quoteUnit:({'So11111111111111111111111111111111111111112':'SOL','EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v':'USDC'})[p?.quoteToken?.address]??null,
     quotePrice:Number(p?.priceNative)||null,marketCap:p?.marketCap??null,
     trades:{m5:sum('m5'),h1:sum('h1'),h24:sum('h24')},updated:Date.now(),
-    ...summarize(accounts,supply,best.map(x=>x.pairAddress),complete)};
+    ...summary};
 }
+
