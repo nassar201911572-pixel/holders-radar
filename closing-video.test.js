@@ -5,17 +5,20 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {closingVideo,deliverCard,reelFor} from './closing-video.js';
 import {card} from './close-report.js';
-test('silent six-second MP4 including wrap to the start of each reel',async()=>{
+test('musical six-second MP4 including wrap to the start of each reel',async()=>{
  assert.equal(new Set(Array.from({length:6},(_,i)=>JSON.stringify(reelFor(i+1)))).size,6);
  assert.deepEqual(reelFor(1),reelFor(7));
- for(const sequence of [5,6]){
+ for(const sequence of [1,2,3,4,5,6]){
   const png=await card({sequence,usd:sequence===5?59.19:-2.5,started:1000,ended:1180,symbol:'DEMO'});
   const input=await closingVideo(png,sequence);
   const dir=mkdtempSync(tmpdir()+'/check-film-');const path=dir+'/test.mp4';
   writeFileSync(path,input);
   const {streams}=JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-of','json',path]));
   rmSync(dir,{recursive:true});
-  assert.equal(streams.length,1);
+  assert.equal(streams.length,2);
+  assert.equal(streams[1].codec_name,'aac');
+  assert.ok(Math.abs(Number(streams[1].duration)-6)<0.05);
+  assert.equal(reelFor(sequence).track,sequence);
   const s=streams[0];
   assert.deepEqual([s.codec_name,s.width,s.height,Number(s.nb_frames),Number(s.duration)],['h264',1120,560,180,6]);
  }
