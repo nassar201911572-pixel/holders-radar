@@ -1,3 +1,4 @@
+import {asUsdc,formatUsdc} from './usdc.js';
 import {holderLabel} from './holder-label.js';
 const $=id=>document.getElementById(id);
 const params=new URLSearchParams(location.search);
@@ -63,9 +64,9 @@ const demoStart=Date.now();
 function simulate(){
  const entries=[...amounts]; if(step%2){entries[0]-=3;entries.push(3);}
  if(step%2)showBuyer({side:'buy',wallet:'Orbit 14',usd:1446,time:Date.now()});else removeBuyer('Orbit 14',Date.now());
- showBuyer({side:'buy',wallet:'Orbit 3',cash:-690,qty:15000,unit:'USD',time:demoStart});
+ showBuyer({side:'buy',wallet:'Orbit 3',cash:-690,qty:15000,unit:'USDC',time:demoStart});
  snapshot={complete:true,holders:entries.length,marketCap:48200,bubbles:entries.map((pct,i)=>({owner:'Orbit '+(i+1),pct}))};
- data={wallet:'Orbit 3',balance:15000,market:{symbol:'ORBIT',trades:[{wallet:'Orbit 14',side:step%2?'buy':'sell',usd:1446,time:Date.now()}]},pnl:{value:-20,unit:'USD'},fills:[{side:'buy',qty:15000,cash:-690,unit:'USD'}],at:Date.now()};
+ data={wallet:'Orbit 3',balance:15000,market:{symbol:'ORBIT',trades:[{wallet:'Orbit 14',side:step%2?'buy':'sell',usd:1446,time:Date.now()}]},pnl:{value:-20,unit:'USDC'},fills:[{side:'buy',qty:15000,cash:-690,unit:'USDC'}],at:Date.now()};
 }
 let source,streamMint='',recentTrades=[],freshHoldings=new Map();
 let pulseTimer;
@@ -95,10 +96,21 @@ function connectStream(mint){
   render();
  });
 }
+let fx=null;
+async function refreshRate(){
+ try{
+  const response=await fetch('/api/sol-usdc',{cache:'no-store',signal:AbortSignal.timeout(9000)});
+  if(response.ok)fx=await response.json();
+ }catch{}
+ if(!denied){setTimeout(refreshRate,20000);if(data)render();}
+}
 function bubbleProfit(owner){
+ return asUsdc(nativeProfit(owner),fx)??{reason:t('بانتظار سعر USDC','Awaiting USDC rate')};
+}
+function nativeProfit(owner){
  if(preview){
   const examples=[2,-3.5,-20,1.75,0,-1,0.8,4,-2.6,0.12,-0.8,1.1,0.4,0];
-  return {value:examples[Number(owner.split(' ')[1])-1],unit:'USD'};
+  return {value:examples[Number(owner.split(' ')[1])-1],unit:'USDC'};
  }
  const balanceReason=t('بانتظار الرصيد','Awaiting balance');
  const priceReason=t('بانتظار السعر','Awaiting price');
@@ -136,7 +148,7 @@ function paintProfit(el,owner){
  const pnl=bubbleProfit(owner);
  const known=Number.isFinite(pnl?.value);
  const value=known?pnl.value:0;
- const figure=known?(value>0?'+':value<0?'−':'')+(pnl.unit==='USD'?'$':'')+Math.abs(value).toLocaleString('en',{maximumSignificantDigits:4})+(pnl.unit==='USD'?'':' '+pnl.unit):'—';
+ const figure=known?formatUsdc(value):'—';
  const name=holderName(owner);
  const label=document.createElement('span'),amount=document.createElement('b');
  label.textContent=name;label.dir='auto';
@@ -145,9 +157,11 @@ function paintProfit(el,owner){
  amount.dir=known?'ltr':'auto';
  el.style.placeContent='center';
  el.replaceChildren(label,amount);
+ if(known){
+  const unit=document.createElement('small');unit.textContent='USDC';el.append(unit);
+ }
  el.dataset.result=value>0?'gain':value<0?'loss':'neutral';
- el.style.color=value>0?'#b7ffd9':value<0?'#ffd0c7':'#edf4ff';
- el.title=name+' · '+amount.textContent;
+ el.title=name+' · '+amount.textContent+(known?' USDC':'');
  el.setAttribute('aria-label',el.title);
  return Math.max(Math.min(name.length,14),amount.textContent.length);
 }
@@ -205,7 +219,7 @@ function plot(){
   el.style.cssText='width:'+d+'px;height:'+d+'px;left:'+(p.x-p.r)+'px;top:'+(p.y-p.r)+'px;font-size:'+Math.min(24,Math.max(9,d*.17))+'px;--color:'+colors[i%colors.length]+';animation-delay:-'+(i*.53)+'s';
   el.dir='ltr';
   const length=paintProfit(el,a.owner);
-  el.style.fontSize=Math.min(28,d*.26,d*1.33/length)+'px';
+  el.style.fontSize=Math.min(28,d*.185,d*1.38/length)+'px';
   el.style.fontWeight='700';
 
  }
@@ -223,7 +237,7 @@ function render(){
  $('pause').textContent=paused?t('تحريك','Animate'):t('تثبيت الحركة','Freeze motion');$('sky').classList.toggle('paused',paused);
  $('symbol').textContent=data?.market?.symbol||t('صفقتي','My position');
  const ownPnl=data?.wallet?bubbleProfit(data.wallet):null;
- $('pnl').textContent=Number.isFinite(ownPnl?.value)?(ownPnl.value>0?'+':'')+num(ownPnl.value,6)+' '+ownPnl.unit:ownPnl?.reason||'—';
+ $('pnl').textContent=Number.isFinite(ownPnl?.value)?formatUsdc(ownPnl.value)+' USDC':ownPnl?.reason||'—';
  $('pnl').className=ownPnl?.value>0?'positive':ownPnl?.value<0?'negative':'';
  $('qty').textContent=data?.balance==null?'—':num(data.balance);
  $('count').textContent=snapshot?.complete?num(snapshot.holders):'—';
@@ -312,3 +326,6 @@ $('lang').onclick=()=>{english=!english;localStorage.setItem('orbit-language',en
 $('pause').onclick=()=>{paused=!paused;render()};$('mine').onclick=()=>{own=true;render()};$('flow').onclick=()=>{own=false;render()};
 new ResizeObserver(plot).observe($('sky'));if(preview)setInterval(()=>{if(!paused){step++;simulate();render();}},9000);
 render();refresh();
+
+
+if(!preview&&!denied)void refreshRate();

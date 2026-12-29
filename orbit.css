@@ -57,3 +57,24 @@ button,nav a,.telegram {background:#1a2226;border-color:#384145}
 .mapExpanded {overflow:hidden}.mapExpanded .map {position:fixed;inset:0;z-index:9;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);border-radius:0}.mapExpanded #sky {flex:1;height:auto}
 [hidden] {display:none!important}
 @media(max-width:720px){header{min-height:53px}header b{font-size:17px}.headingActions button,.headingActions a,.mapTools button{font-size:13px}.headingActions{justify-content:flex-end}.heading>div:first-child{min-width:0}.desk{gap:9px}.bar h2{font-size:16px}article{border-radius:12px}#sky{height:clamp(330px,51svh,490px)}.mapKey{gap:9px}.result strong{font-size:clamp(23px,5.7vw,35px)}}
+
+/* Bright glass spheres with a separate readable face and specular rim. */
+.orb[data-result=gain],.buyerBubble[data-result=gain]{--shell:#38ecac;--edge:#069f7d;--ink:#042e28}
+.orb[data-result=loss],.buyerBubble[data-result=loss]{--shell:#ff8983;--edge:#e44359;--ink:#430e20}
+.orb[data-result=neutral],.buyerBubble[data-result=neutral]{--shell:#b8c9ff;--edge:#7977df;--ink:#151b45}
+.orb[data-result],.buyerBubble[data-result]{
+ color:var(--ink);text-shadow:0 1px 1px #ffffff38;
+ background:radial-gradient(ellipse 32% 16% at 33% 15%,#ffffffe0,transparent 98%),
+ radial-gradient(ellipse 54% 24% at 58% 101%,#ffffff70,transparent 95%),
+ radial-gradient(circle at 43% 35%,color-mix(in srgb,var(--shell),white 37%),var(--shell) 52%,var(--edge) 86%);
+ border:1px solid color-mix(in srgb,var(--shell),white 60%);
+ box-shadow:inset 0 2px 5px #fff8,inset -2px -4px 8px #21205921,0 0 16px color-mix(in srgb,var(--shell) 25%,transparent);
+ line-height:1.12;justify-items:center;font-variant-numeric:tabular-nums;
+}
+.orb.featured[data-result]{outline:2px solid var(--shell);outline-offset:2px;box-shadow:inset 0 2px 6px #fffd,0 0 24px color-mix(in srgb,var(--shell) 48%,transparent)}
+.orb.selected[data-result]{outline:2px solid white;outline-offset:3px}
+.orb small,.buyerBubble small{font-size:.61em;letter-spacing:.07em;font-weight:800;margin-top:.13em}
+.orb b,.buyerBubble b{font-weight:850}
+.buyerBubble[data-result]{font-size:10px;overflow:hidden}
+#pnl{overflow-wrap:anywhere;unicode-bidi:isolate}
+.orb[data-result] small,.buyerBubble[data-result] small{color:inherit;opacity:.92;line-height:1.1}

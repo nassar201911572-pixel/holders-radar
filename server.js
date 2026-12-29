@@ -1,3 +1,5 @@
+import {rateSource} from './rates.js';
+const solUsdc=rateSource();
 import {durableRuntime} from './durable.js';
 import {card} from './close-report.js';
 import {streamHub} from './trade-stream.js';
@@ -121,7 +123,7 @@ const server=http.createServer(async(req,res)=>{
     res.setHeader('referrer-policy','no-referrer');res.setHeader('cache-control','no-store');
     return send(200,await readFile(new URL('./position.html',import.meta.url)),'text/html');
   }
-  if(path==='/holder-label.js'||path==='/orbit.js'||path==='/orbit.css'||path==='/demo-model.js'||path==='/demo-ui.js'||path==='/demo.css')return send(200,await readFile(new URL('.'+path,import.meta.url)),path.endsWith('.css')?'text/css':'text/javascript');
+  if(path==='/usdc.js'||path==='/holder-label.js'||path==='/orbit.js'||path==='/orbit.css'||path==='/demo-model.js'||path==='/demo-ui.js'||path==='/demo.css')return send(200,await readFile(new URL('.'+path,import.meta.url)),path.endsWith('.css')?'text/css':'text/javascript');
   if(path==='/public')return send(200,await readFile(new URL('./index.html',import.meta.url)),'text/html');
   if(path==='/demo')return send(200,await readFile(new URL('./demo.html',import.meta.url)),'text/html');
   if(path==='/me'||path.startsWith('/api/pnl/')||path.startsWith('/api/room/'))return send(404,JSON.stringify({error:'غير متاح'}));
@@ -129,6 +131,11 @@ const server=http.createServer(async(req,res)=>{
   const ip=req.headers['x-forwarded-for']?.split(',').pop().trim()||req.socket.remoteAddress;
   hits.set(ip,(hits.get(ip)||0)+1);
   if(hits.get(ip)>30)return send(429,'{"error":"طلبات كثيرة، انتظر دقيقة"}');
+  }
+  if(path==='/api/sol-usdc'){
+    res.setHeader('cache-control','no-store');
+    const rate=await solUsdc();
+    return send(rate?200:503,JSON.stringify(rate||{}));
   }
   if(path.startsWith('/api/stream/'))return streamTrades(req,res,path.slice('/api/stream/'.length));
   if(path==='/api/position'){
