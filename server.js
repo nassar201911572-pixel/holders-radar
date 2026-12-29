@@ -1,3 +1,4 @@
+import {deliverCard} from './closing-video.js';
 import {rateSource} from './rates.js';
 const solUsdc=rateSource();
 import {durableRuntime} from './durable.js';
@@ -42,24 +43,26 @@ const live=watcher(db,rpc,base,async(chat,text,closed)=>{
     }catch(err){
       console.warn('Closing card render unavailable; using scene',err.code||'render');
     }
-    const sendPhoto=async(bytes,type,filename)=>{
+    const sendMedia=async(bytes,type,filename)=>{
       const form=new FormData();
       form.set('chat_id',chat);
       form.set('caption',text);
-      form.set('photo',new Blob([bytes],{type}),filename);
+      const video=type==='video/mp4';
+      if(video)form.set('supports_streaming','true');
+      form.set(video?'video':'photo',new Blob([bytes],{type}),filename);
       form.set('reply_markup',JSON.stringify(markup));
-      const response=await fetch('https://api.telegram.org/bot'+bot+'/sendPhoto',{method:'POST',body:form,signal:AbortSignal.timeout(40000)});
+      const response=await fetch('https://api.telegram.org/bot'+bot+(video?'/sendVideo':'/sendPhoto'),{method:'POST',body:form,signal:AbortSignal.timeout(40000)});
       const result=await response.json();
-      if(!result.ok)console.warn('Closing photo rejected',Number(result.error_code)||response.status);
+      if(!result.ok)console.warn(video?'Closing video rejected':'Closing photo rejected',Number(result.error_code)||response.status);
       return result;
     };
     if(photo){
-      const result=await sendPhoto(photo,'image/png','result.png');
+      const result=await deliverCard(photo,closed.sequence,sendMedia);
       if(result.ok)return result.result;
       if(result.error_code!==400)throw Error('Closing photo pending');
     }
     const image=await readFile(artwork(closed));
-    const fallback=await sendPhoto(image,'image/jpeg','result.jpg');
+    const fallback=await sendMedia(image,'image/jpeg','result.jpg');
     if(fallback.ok)return fallback.result;
     if(fallback.error_code!==400)throw Error('Closing photo pending');
     return telegram('sendMessage',{chat_id:chat,text,reply_markup:markup});

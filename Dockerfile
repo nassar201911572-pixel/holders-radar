@@ -1,6 +1,6 @@
 FROM node:22-alpine
-RUN apk add --no-cache imagemagick imagemagick-jpeg font-dejavu
+RUN apk add --no-cache imagemagick imagemagick-jpeg font-dejavu ffmpeg
 WORKDIR /app
 COPY . .
-RUN node --test
+RUN sh build-film.sh && node --test
 CMD ["node","server.js"]

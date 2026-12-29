@@ -1,0 +1,39 @@
+import {execFileSync} from 'node:child_process';
+import {once} from 'node:events';
+import {card} from './close-report.js';
+const W=1120,H=560,TAU=2*Math.PI;
+const group=Number(process.argv[2]);
+if(![0,1].includes(group))throw Error('Invalid reel');
+const frames=[];
+for(let i=1;i<=3;i++){
+ // Only the artwork (right 620 px) is written. Never use real transaction data here.
+ const input=await card({sequence:i+group*3,started:1,ended:2,symbol:'',sol:0,usdc:0,usd:null});
+ frames.push(execFileSync('magick',['png:-','-depth','8','rgb:-'],{input,maxBuffer:3e6}));
+}
+let gold=[[884,213],[941,310],[709,427],[1020,41]],car=[[873,330],[970,259],[1070,315],[806,106]],boat=[[881,271],[964,163],[992,369],[791,244]]
+for(let f=0;f<180;f++){
+ let s=f/60,n=Math.floor(s),u=s-n,d=Math.min(1,Math.max(0,(u-.76)/.24)); d=d*d*(3-2*d)
+ let buf=Buffer.from(frames[n]),b=frames[(n+1)%3]
+ for(let y=0;y<H;y++){
+  let center=480+u*980-y*.42
+  for(let x=500;x<W;x++){
+   let j=3*(y*W+x),bright=Math.exp(-((x-center)**2)/3300)*.28*Math.min(1,(x-500)/180)
+   for(let k=0;k<3;k++)buf[j+k]=Math.min(255,((1-d)*buf[j+k]+d*b[j+k])*(1+bright)+bright*(62-k*16))
+  }
+ }
+ function flare(X,Y,r,h,p){
+  X=Math.round(X);Y=Math.round(Y)
+  for(let y=Math.max(0,Y-r);y<Math.min(Y+r,H);y++)for(let x=Math.max(0,X-r);x<Math.min(W,X+r);x++){
+   let a=(x-X)/r,b=(y-Y)/r,g=a*a+b*b
+   let v=h*(Math.exp(-g*14)+(p?Math.exp(-Math.abs(a*b)*145-g*4)*2:0))
+   let j=3*(y*W+x)
+   for(let k=0;k<3;k++)buf[j+k]=Math.min(255,buf[j+k]+v*(1-k*.17))
+  }
+ }
+ ;[gold,car,boat][n].forEach(([x,y],i)=>flare(x,y,48,160*Math.exp(-((u-.14-.17*i)**2)*170),true))
+ for(let i=0;i<84;i++){
+  let t=(i*.618+f/180)%1
+  flare(492+((i*193)%615)+18*Math.sin(TAU*t+i),H*(1-t),4+i%11,(45+70*Math.cos(i*2)**2)*Math.sin(t*Math.PI)**2,false)
+ }
+ const right=Buffer.alloc(620*560*3);for(let y=0;y<H;y++)buf.copy(right,y*620*3,(y*W+500)*3,(y+1)*W*3);if(!process.stdout.write(right))await once(process.stdout,'drain');
+}
