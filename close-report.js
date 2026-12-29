@@ -31,28 +31,37 @@ export function message(u,x,total,count){
     '📅 حصيلة '+localTime(x.ended).slice(0,10)+' ≈ '+dollars(total)+' · 🔁 '+count,
     '🕒 الإغلاق '+localTime(x.ended)+' بتوقيت القدس'].join('\n');
 }
+import {fileURLToPath} from 'node:url';
+import {existsSync} from 'node:fs';
+
+export function artwork(x){
+  const index=Math.max(0,(x.sequence||x.rowid||1)-1)%6;
+  return fileURLToPath(new URL('./card-art/luxe-'+index+'.jpg',import.meta.url));
+}
+const fonts=['/usr/share/fonts/dejavu','/usr/share/fonts/truetype/dejavu','/usr/share/fonts/ttf-dejavu']
+ .find(dir=>existsSync(dir+'/DejaVuSans-Bold.ttf'));
 export async function card(x){
-  const shade=x.usd==null?'#e3eafa':x.usd<0?'#ff897f':'#77f0c6';
-  const number=x.usd==null?'USD unavailable':dollars(x.usd);
-  const symbol=String(x.symbol||x.mint?.slice(0,6)||'Token').replace(/[^\p{L}\p{N}._-]/gu,'').slice(0,18);
-  const owner=x.wallet?holderLabel(x.wallet):'Trader';
-  const secs=Math.max(0,x.ended-(x.started||x.ended));
-  const scene=(x.rowid||0)%3;
-  const args=['-size','960x560','xc:#101523','(','card-art/scene-'+scene+'.jpg',')','-geometry','+440+0','-composite',
-    '(','-size','560x200','gradient:#101523-none','-rotate','-90',')','-geometry','+440+0','-composite',
-    '-gravity','NorthWest','-font','DejaVu-Sans'];
-  function line(text,y,size,color,bold=false){
-    args.push('-fill',color,'-font',bold?'DejaVu-Sans-Bold':'DejaVu-Sans','-pointsize',String(size),'-annotate','+40+'+y,String(text));
-  }
-  line('H O L D E R S   R A D A R',32,20,'#b5c3d8',true);
-  line('$'+symbol,109,Math.min(43,Math.floor(620/(symbol.length+1))),'white',true);
-  line('NET RESULT   /   EST. USD',180,16,'#adbbce');
-  line(number,204,Math.min(78,Math.floor(590/number.length)),shade,true);
-  line(signed(x.sol,8)+' SOL   ·   '+signed(x.usdc,6)+' USDC',330,22,'#eef2f9');
-  line('POSITION CLOSED   /   '+(secs<60?secs+' SEC':Math.floor(secs/60)+' MIN'),385,17,'#b1bed0');
-  line(owner,457,28,'white',true);
-  line(localTime(x.ended)+'   Jerusalem',504,17,'#bdc7d9');
-  args.push('-strip','png:-');
-  const {stdout}=await exec('magick',args,{encoding:'buffer',timeout:12000,maxBuffer:4*1024*1024});
-  return stdout;
+ const shade=x.usd==null?'#e3eafa':x.usd<0?'#ff8279':'#54f6bb';
+ const number=x.usd==null?'Unavailable':dollars(x.usd);
+ const symbol=String(x.symbol||x.mint?.slice(0,6)||'Token').replace(/[^\p{L}\p{N}._-]/gu,'').slice(0,16);
+ const owner=x.wallet?holderLabel(x.wallet):'Trader';
+ const secs=Math.max(0,x.ended-(x.started||x.ended));
+ const args=['-size','1120x560','xc:#08090e','(',artwork(x),'-resize','620x620^','-gravity','center','-extent','620x560',')','-gravity','NorthWest','-geometry','+500+0','-composite',
+ '(','-size','560x220','gradient:#08090e-none','-rotate','-90',')','-geometry','+500+0','-composite','-gravity','NorthWest'];
+ function line(t,y,size,color,bold=false){
+   const font=fonts?fonts+'/DejaVuSans'+(bold?'-Bold':'')+'.ttf':(bold?'DejaVu-Sans-Bold':'DejaVu-Sans');
+   args.push('-fill',color,'-font',font,'-pointsize',String(size),'-annotate','+46+'+y,t);
+ }
+ line('H O L D E R S   R A D A R',40,20,'#f5d598',true);
+ line(owner,130,46,'white',true);
+ line(number,191,Math.min(90,Math.floor(700/number.length)),shade,true);
+ line('NET RESULT   /   EST. USD',310,18,'#cdcfd8',true);
+ line('$'+symbol+'   ·   '+(secs<60?secs+' SEC':Math.floor(secs/60)+' MIN'),400,24,'white',true);
+ line('POSITION CLOSED',458,17,'#f5d598',true);
+ line(localTime(x.ended)+'   Jerusalem',491,18,'#bac3d3');
+ const output=[...args,'-depth','8','-strip','png:-'];
+ for(const bin of ['magick','convert']){
+   try{return (await exec(bin,output,{encoding:'buffer',timeout:9500,maxBuffer:5*1024*1024})).stdout}
+   catch(err){if(bin==='convert'||err.code!=='ENOENT')throw err}
+ }
 }

@@ -1,7 +1,7 @@
 import {rateSource} from './rates.js';
 const solUsdc=rateSource();
 import {durableRuntime} from './durable.js';
-import {card} from './close-report.js';
+import {card,artwork} from './close-report.js';
 import {streamHub} from './trade-stream.js';
 import {watcher, rpcClient, market, priceFallback, profit, address} from './live-watch.js';
 import {demoBot} from './demo-bot.js';
@@ -39,8 +39,8 @@ const live=watcher(db,rpc,base,async(chat,text,closed)=>{
     let photo;
     try{
       photo=await card(closed);
-    }catch{
-      console.warn('Closing card render unavailable; using scene');
+    }catch(err){
+      console.warn('Closing card render unavailable; using scene',err.code||'render');
     }
     const sendPhoto=async(bytes,type,filename)=>{
       const form=new FormData();
@@ -58,8 +58,7 @@ const live=watcher(db,rpc,base,async(chat,text,closed)=>{
       if(result.ok)return result.result;
       if(result.error_code!==400)throw Error('Closing photo pending');
     }
-    const scene=(closed.rowid||0)%3;
-    const image=await readFile(new URL('./card-art/scene-'+scene+'.jpg',import.meta.url));
+    const image=await readFile(artwork(closed));
     const fallback=await sendPhoto(image,'image/jpeg','result.jpg');
     if(fallback.ok)return fallback.result;
     if(fallback.error_code!==400)throw Error('Closing photo pending');

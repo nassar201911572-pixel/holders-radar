@@ -174,7 +174,7 @@ export function watcher(db,rpc,base,notify,quoteClose=closeMarket,checkpoint=asy
     for(const x of sql('SELECT rowid,* FROM watch_closes WHERE epoch=? AND sent=0 ORDER BY rowid').all(u.epoch)){
       const day=sql('SELECT COUNT(*) AS n,COUNT(usd) AS priced,SUM(usd) AS total FROM watch_closes WHERE epoch=? AND day=? AND rowid<=?').get(u.epoch,x.day,x.rowid);
       if(!sql('SELECT 1 FROM watch_users WHERE epoch=?').get(u.epoch))return;
-      await notify(u.chat,message(u,x,day.priced===day.n?day.total:null,day.n),{...x,wallet:u.wallet});
+      await notify(u.chat,message(u,x,day.priced===day.n?day.total:null,day.n),{...x,wallet:u.wallet,sequence:sql('SELECT COUNT(*) AS n FROM watch_closes WHERE epoch=? AND rowid<=?').get(u.epoch,x.rowid).n});
       sql('UPDATE watch_closes SET sent=1 WHERE epoch=? AND sig=?').run(u.epoch,x.sig);
       await checkpoint();
     }
