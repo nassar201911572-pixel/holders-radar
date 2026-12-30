@@ -1,0 +1,52 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {setTimeout as sleep} from 'node:timers/promises';
+import {watchSignal} from './watch-signal.js';
+import {watcher} from './live-watch.js';
+import {observedStats,signalFor} from './launch-stats.js';
+const first='11111111111111111111111111111111',second='So11111111111111111111111111111111111111112';
+test('wake on confirmed logs, coalesce duplicate events, retire stale subscriptions',async()=>{
+ let wallets=[first],ws;
+ const wakes=[];
+ const signal=watchSignal(()=>wallets,m=>wakes.push(m),()=>ws={send(s){this.sent=JSON.parse(s)},close(){}});
+ signal.sync();ws.onopen();
+ assert.equal(ws.sent.params[0].mentions[0],first);
+ const old=ws;ws.onmessage({data:JSON.stringify({id:ws.sent.id,result:8})});assert.ok(signal.online());
+ const event={data:JSON.stringify({method:'logsNotification',params:{subscription:8,result:{value:{signature:'example'}}}})};
+ ws.onmessage(event);ws.onmessage(event);await sleep(550);
+ assert.deepEqual(wakes,[first]);
+ wallets=[];signal.sync();old.onmessage(event);assert.equal(signal.online(),false);signal.close();
+});
+test('a delayed wallet cannot block another one and an unreadable transaction keeps its cursor',async()=>{
+ const db=new DatabaseSync(':memory:');
+ let release,linked=false,available=false,advanced=0;
+ const slow=new Promise(r=>release=r);
+ const rpc=async(method,[id,opts])=>{
+  if(!linked)return [{signature:'base'}];
+  if(method==='getTransaction')return available?{transaction:{message:{accountKeys:[]}},meta:{err:true}}:null;
+  if(id===first)await slow;
+  else advanced++;
+  return opts.until==='base'?[{signature:'new'}]:[];
+ };
+ const live=watcher(db,rpc,'https://example.com',async()=>assert.fail());
+ await live.link('1',first);await live.link('2',second);linked=true;
+ const slowRun=live.tick();await sleep(10);
+ assert.equal(advanced,1);assert.equal(live.status('2').scanned,false);
+ assert.equal(db.prepare("SELECT cursor FROM watch_users WHERE chat='2'").get().cursor,'base');
+ release();assert.equal(await slowRun,false);
+ available=true;await Promise.all([live.tick(),live.tick(second)]);
+ assert.equal(advanced,2);assert.equal(live.status('2').scanned,true);
+ assert.equal(db.prepare("SELECT cursor FROM watch_users WHERE chat='2'").get().cursor,'new');db.close();
+});
+test('flow coverage uses one unit, no duplicate signatures, no stale FX, no missing values counted',()=>{
+ const x={cash:-1,unit:'SOL',side:'buy',wallet:first,time:new Date(500000).toISOString(),sig:'b',qty:10};
+ const y={...x,unit:'USDC',side:'sell',cash:12,sig:'s',qty:-2};
+ const events=[x,x,y,{...y,sig:'old',time:new Date(0).toISOString()}];
+ assert.deepEqual(observedStats(events,{rate:60,at:500000},500000),{buy:60,sell:12,n:2,priced:2});
+ assert.deepEqual(observedStats(events,null,500000),{buy:0,sell:12,n:2,priced:1});
+ const snapshot={supply:1000,complete:true,bubbles:[{owner:first,pool:false}]};
+ assert.equal(signalFor(x,snapshot).kind,'large');assert.equal(signalFor(y,snapshot).kind,'topSale');
+ assert.equal(signalFor(y,{...snapshot,complete:false}),undefined);
+ assert.equal(signalFor({...x,qty:9},snapshot),undefined);
+});

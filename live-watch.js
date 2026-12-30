@@ -74,9 +74,11 @@ export function watcher(db,rpc,base,notify,quoteClose=closeMarket,checkpoint=asy
   CREATE TABLE IF NOT EXISTS watch_rooms(ticket TEXT PRIMARY KEY,epoch TEXT NOT NULL,mint TEXT NOT NULL,UNIQUE(epoch,mint));
   CREATE TABLE IF NOT EXISTS watch_fills(epoch TEXT,sig TEXT,mint TEXT,qty REAL,cash REAL,unit TEXT,side TEXT,time INTEGER,sent INTEGER DEFAULT 0,PRIMARY KEY(epoch,sig));`);
   const sql=s=>db.prepare(s);
+  const progress=new Map(),locks=new Map();
   function clear(chat){
     const old=sql('SELECT epoch FROM watch_users WHERE chat=?').get(chat);
     if(old){
+      progress.delete(old.epoch);
       sql('DELETE FROM watch_cash WHERE epoch=?').run(old.epoch);
       sql('DELETE FROM watch_closes WHERE epoch=?').run(old.epoch);
       sql('DELETE FROM watch_launches WHERE epoch=?').run(old.epoch);
@@ -117,6 +119,7 @@ export function watcher(db,rpc,base,notify,quoteClose=closeMarket,checkpoint=asy
   async function processItem(u,item,advanceCursor){
       if(!sql('SELECT 1 FROM watch_users WHERE epoch=?').get(u.epoch))return;
       const tx=item.err?null:await rpc('getTransaction',[item.signature,{encoding:'jsonParsed',maxSupportedTransactionVersion:1,commitment:'confirmed'}]);
+      if(!item.err&&(!tx?.transaction||!tx.meta))throw Error('Transaction pending');
       const mint=launchedMint(tx,u.wallet),x=fill(tx,u.wallet);
       const seen=sql('SELECT 1 FROM watch_fills WHERE epoch=? AND sig=?').get(u.epoch,item.signature);
       const close=seen?null:await closing(u,item,x,tx);
@@ -141,6 +144,7 @@ export function watcher(db,rpc,base,notify,quoteClose=closeMarket,checkpoint=asy
     const fresh=[];
     do{
       const batch=await rpc('getSignaturesForAddress',[u.wallet,{limit:100,commitment:'confirmed',...(u.cursor&&{until:u.cursor}),...(before&&{before})}]);
+      if(!Array.isArray(batch)||before&&batch.at(-1)?.signature===before)throw Error('Invalid signature page');
       fresh.push(...batch);
       if(batch.length<100)break;
       before=batch.at(-1).signature;
@@ -151,11 +155,13 @@ export function watcher(db,rpc,base,notify,quoteClose=closeMarket,checkpoint=asy
     await link(chat,wallet);
     const u=sql('SELECT * FROM watch_users WHERE chat=? AND wallet=?').get(chat,wallet);
     if(!u)throw Error('Subscription changed');
+    return exclusive(u.epoch,async()=>{
     const recent=await rpc('getSignaturesForAddress',[wallet,{limit:50,commitment:'confirmed'}]);
     const cutoff=Math.floor(Date.now()/1000)-86400;
     for(const item of recent.reverse()){
       if(item.blockTime>=cutoff)await processItem(u,item,false);
     }
+    });
   }
   async function deliver(u){
     const launches=sql('SELECT l.sig,l.mint,r.ticket FROM watch_launches l JOIN watch_rooms r USING(epoch,mint) WHERE l.epoch=? AND l.sent=0').all(u.epoch);
@@ -163,6 +169,7 @@ export function watcher(db,rpc,base,notify,quoteClose=closeMarket,checkpoint=asy
       if(!sql('SELECT 1 FROM watch_users WHERE epoch=?').get(u.epoch))return;
       await notify(u.chat,'🆕 رُصد إطلاق عملتك على Pump.fun\n'+x.mint+'\nرابط الرادار الخاص:\n'+new URL('/position',base).href+'#'+x.ticket);
       sql('UPDATE watch_launches SET sent=1 WHERE epoch=? AND sig=? AND mint=?').run(u.epoch,x.sig,x.mint);
+      await checkpoint();
     }
     const rows=sql("SELECT f.*,r.ticket FROM watch_fills f JOIN watch_rooms r USING(epoch,mint) WHERE epoch=? AND sent=0 AND side='buy' AND NOT EXISTS(SELECT 1 FROM watch_launches l WHERE l.epoch=f.epoch AND l.sig=f.sig AND l.mint=f.mint) ORDER BY f.rowid").all(u.epoch);
     for(const x of rows){
@@ -179,27 +186,50 @@ export function watcher(db,rpc,base,notify,quoteClose=closeMarket,checkpoint=asy
       await checkpoint();
     }
   }
-  let running=null;
-  function tick(){
-    if(running)return running;
-    running=(async()=>{
-      let successful=true;
-      for(const u of sql('SELECT * FROM watch_users').all()){
-        try{await scan(u);}catch{successful=false;console.warn('Wallet scan delayed');}
-        try{await deliver(u);}catch{successful=false;console.warn('Wallet alert pending');}
-      }
+  function exclusive(epoch,fn){
+    const prior=locks.get(epoch)||Promise.resolve();
+    const next=prior.catch(()=>{}).then(fn).finally(()=>{if(locks.get(epoch)===next)locks.delete(epoch)});
+    locks.set(epoch,next);
+    return next;
+  }
+  const runs=new Map();
+  function schedule(epoch){
+    if(runs.has(epoch))return runs.get(epoch);
+    const task=exclusive(epoch,async()=>{
+      const current=sql('SELECT * FROM watch_users WHERE epoch=?').get(epoch);
+      if(!current)return true;
+      let scanned=false,delivered=false;
+      const state=progress.get(epoch)||{};
+      try{await scan(current);scanned=true;state.lastScan=Date.now()}
+      catch{console.warn('Wallet scan delayed')}
+      try{await deliver(current);delivered=true}
+      catch{console.warn('Wallet alert pending')}
+      if(sql('SELECT 1 FROM watch_users WHERE epoch=?').get(epoch))progress.set(epoch,{...state,scanned,delivered});
       await checkpoint();
-      return successful;
-    })().finally(()=>{running=null;});
-    return running;
+      return scanned&&delivered;
+    }).finally(()=>runs.delete(epoch));
+    runs.set(epoch,task);
+    return task;
+  }
+  async function tick(wallet){
+    const users=wallet?sql('SELECT epoch FROM watch_users WHERE wallet=?').all(wallet):sql('SELECT epoch FROM watch_users').all();
+    let ok=true;
+    const worker=async()=>{while(users.length){if(!await schedule(users.shift().epoch))ok=false}};
+    await Promise.all(Array.from({length:Math.min(users.length,4)},worker));
+    return ok;
+  }
+  function status(chat){
+    const u=sql('SELECT epoch,wallet FROM watch_users WHERE chat=?').get(chat);
+    if(u)return {wallet:u.wallet,...progress.get(u.epoch)};
   }
   function room(ticket){
     if(!/^[a-f0-9]{64}$/.test(ticket))return null;
     const r=sql('SELECT wallet,mint,epoch FROM watch_rooms JOIN watch_users USING(epoch) WHERE ticket=?').get(ticket);
     if(!r)return null;
-    return {wallet:r.wallet,mint:r.mint,fills:sql('SELECT sig,side,qty,cash,unit,time FROM watch_fills WHERE epoch=? AND mint=? ORDER BY rowid').all(r.epoch,r.mint)};
+    const creator=!!sql('SELECT 1 FROM watch_launches WHERE epoch=? AND mint=?').get(r.epoch,r.mint);
+    return {wallet:r.wallet,mint:r.mint,creator,fills:sql('SELECT sig,side,qty,cash,unit,time FROM watch_fills WHERE epoch=? AND mint=? ORDER BY rowid').all(r.epoch,r.mint)};
   }
-  return {link,recover,unlink:chat=>atomic(()=>clear(chat)),tick,room};
+  return {link,recover,status,unlink:chat=>atomic(()=>clear(chat)),tick,room};
 }
 export async function priceFallback(mint,unit,request=json){
   if(!['SOL','USDC'].includes(unit))return null;

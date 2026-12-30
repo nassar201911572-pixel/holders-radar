@@ -47,3 +47,15 @@ test('snapshot preserves UI balance and token account',async()=>{
  const result=await loadToken(mint,{f});
  assert.equal(result.bubbles[0].balance,6);assert.equal(result.bubbles[0].account,account);
 });
+test('multiple accounts reconcile independently, overlapping transfers are not counted twice',async()=>{
+ const another='So11111111111111111111111111111111111111113';
+ const holder={owner,balance:10,parts:[{account,balance:6},{account:another,balance:4}]};
+ const signatures=async(_, [id])=>[{signature:id}];
+ const one=async id=>{
+  const t=tx(id,0,id===account?6:4,id===account?-.5:-.25);
+  t.transaction.message.accountKeys[1].pubkey=id;
+  return t;
+ };
+ assert.deepEqual(await reconstruct(signatures,mint,holder,one),{balance:10,usdc:0,sol:-.75});
+ assert.equal((await reconstruct(async()=>[{signature:account}],mint,holder,one)).reason,'history');
+});

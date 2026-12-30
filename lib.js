@@ -31,10 +31,15 @@ export async function loadToken(mint,{key,maxPages=50,f=fetch}){
   const index=new Map(summary.bubbles.map(h=>[h.owner,h]));
   for(const a of accounts)if(BigInt(a.amount)>0n){
     const h=index.get(a.owner);
-    h.balance=(h.balance||0)+Number(a.amount)/10**decimals;
-    h.account=h.account===undefined?a.address:null;
+    const amount=Number(a.amount)/10**decimals;
+    if('account' in h){
+      h.parts??=[{account:h.account,balance:h.balance}];
+      h.parts.push({account:a.address,balance:amount});
+      h.account=null;
+    }else h.account=a.address;
+    h.balance=(h.balance||0)+amount;
   }
-  return{mint,name:p?.baseToken.name??null,symbol:p?.baseToken.symbol??null,price:p?.priceUsd??null,
+  return{mint,supply:Number(supply)/10**decimals,name:p?.baseToken.name??null,symbol:p?.baseToken.symbol??null,price:p?.priceUsd??null,
     quoteUnit:({'So11111111111111111111111111111111111111112':'SOL','EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v':'USDC'})[p?.quoteToken?.address]??null,
     quotePrice:Number(p?.priceNative)||null,marketCap:p?.marketCap??null,
     trades:{m5:sum('m5'),h1:sum('h1'),h24:sum('h24')},updated:Date.now(),

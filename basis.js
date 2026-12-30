@@ -4,14 +4,26 @@ const same=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<=Math.ma
 const missing={reason:'history'};
 
 // Walk back to the last zero balance. Never price a transfer as a free purchase.
-export async function reconstruct(rpc,mint,h,readTx){
+export async function reconstruct(rpc,mint,h,readTx,used=new Set()){
  if(h.pool)return {reason:'pool'};
+ if(h.parts){
+  if(h.parts.length>4||new Set(h.parts.map(p=>p.account)).size!==h.parts.length)return missing;
+  const total={sol:0,usdc:0,balance:0};
+  for(const part of h.parts){
+   const piece=await reconstruct(rpc,mint,{owner:h.owner,...part},readTx,used);
+   if(piece.reason)return piece;
+   for(const k of Object.keys(total))total[k]+=piece[k];
+  }
+  return same(total.balance,h.balance)?total:missing;
+ }
  if(!address(h.account)||!(h.balance>0))return missing;
  let expected=h.balance,sol=0,usdc=0,before;
  for(let page=0;page<4;page++){
   const list=await rpc('getSignaturesForAddress',[h.account,{limit:16,commitment:'confirmed',...(before?{before}:{})}]);
   for(const row of list){
    if(row.err)continue;
+   if(used.has(row.signature))return missing;
+   used.add(row.signature);
    const tx=await readTx(row.signature);
    if(!tx?.meta||tx.meta.err||tx.transaction.signatures[0]!==row.signature)throw Error('unavailable');
    const keys=tx.transaction.message.accountKeys;
@@ -68,11 +80,14 @@ export function basisQueue(rpc){
   for(const owner of new Set(owners.slice(0,18))){
    const h=index.get(owner);
    if(!h)continue;
-   const id=[mint,owner,h.account,h.balance].join(':');
+   const id=[mint,owner,h.account||JSON.stringify(h.parts),h.balance].join(':');
+   if(!jobs.has(id)&&jobs.size>=256){
+    for(const [old,item] of jobs)if(item.result){jobs.delete(old);break}
+   }
    if(!jobs.has(id)&&jobs.size<256)jobs.set(id,{mint,h});
    const j=jobs.get(id);
    if(j)j.requested=now;
-   out.push({owner,...(j?.result||{reason:'loading'})});
+   out.push({owner,...(j?.result||{reason:j?'loading':'retry'})});
   }
   drain();
   return out;

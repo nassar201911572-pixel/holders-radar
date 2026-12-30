@@ -78,3 +78,15 @@ button,nav a,.telegram {background:#1a2226;border-color:#384145}
 .buyerBubble[data-result]{font-size:10px;overflow:hidden}
 #pnl{overflow-wrap:anywhere;unicode-bidi:isolate}
 .orb[data-result] small,.buyerBubble[data-result] small{color:inherit;opacity:.92;line-height:1.1}
+
+#creatorPanel{margin:14px 0;border:1px solid #344037;border-radius:18px;background:linear-gradient(115deg,#171b1c,#0c131c);padding:16px 18px}
+.launchHead,.launchNote{display:flex;align-items:center;justify-content:space-between;gap:6px 16px;flex-wrap:wrap}
+#creatorName,.orb.featured span{font-weight:750}
+#creatorName{color:#f3cf85}
+.launchStats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:16px 0}
+.launchStats>div{display:flex;flex-direction:column;gap:7px;justify-content:space-between;min-width:0}
+.launchStats strong{font-variant-numeric:tabular-nums;font-size:clamp(15px,4vw,23px);overflow-wrap:anywhere;text-align:start}
+#inflow{color:#65edbb}#outflow{color:#ff988d}
+.launchNote{border-top:1px solid #30383b;padding-top:10px;font-size:12px;color:#b5bec8}
+#launchNotice:not([hidden]){display:block;margin-top:12px;font-size:14px}
+@media(max-width:520px){#creatorPanel{padding:14px}.launchStats small{font-size:12px}.launchStats strong{text-align:center}.launchStats>div{text-align:center}}
