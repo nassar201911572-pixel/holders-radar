@@ -1,6 +1,6 @@
 import {observedStats,signalFor} from './launch-stats.js?v=launch3';
 import {asUsdc,formatUsdc,markPosition} from './usdc.js?v=cost2';
-import {holderLabel} from './holder-label.js';
+import {holderLabel,walletAlias} from './holder-label.js?v=aliases1';
 const $=id=>document.getElementById(id);
 const params=new URLSearchParams(location.search);
 const publicView=location.pathname==='/'&&params.has('mint');
@@ -13,11 +13,9 @@ const t=(ar,en)=>english?en:ar;
 const num=(x,max=4)=>Number(x).toLocaleString('en',{maximumFractionDigits:max});
 const short=s=>s.length>12?s.slice(0,4)+'…'+s.slice(-4):s;
 const personal=owner=>Boolean(data?.wallet && owner===data.wallet);
-const holderName=owner=>{
- const label=holderLabel(owner);
- if(label==='BIG money'||(preview&&owner==='Orbit 3'))return 'BIG money';
- return personal(owner)?data.displayName||label:label;
-};
+const featured=owner=>personal(owner)||(preview&&owner==='Orbit 3')||!!walletAlias(owner,repaint);
+const holderName=owner=>preview&&owner==='Orbit 3'?'BIG money':
+ holderLabel(owner,personal(owner)&&data.displayName,repaint);
 const translations=[...document.querySelectorAll('[data-en]')].map(el=>[el,el.textContent,el.dataset.en]);
 const buyers=new Map();
 const exitTimes=new Map();
@@ -254,7 +252,7 @@ function plot(){
  const ranked=new Map((snapshot?.bubbles||[]).map(h=>[h.owner,h]));
  for(const h of freshHoldings.values())if(Date.now()-h.at<90000&&h.at>=(snapshot?.updated||0))ranked.set(h.owner,h);
  const positive=[...ranked.values()].filter(x=>x.pct>0&&!x.pool);
- const pinned=positive.filter(x=>x.owner===data?.wallet||holderName(x.owner)==='BIG money');
+ const pinned=positive.filter(x=>featured(x.owner));
  const others=positive.filter(x=>!pinned.includes(x));
  others.sort((a,b)=>(buyers.get(b.owner)?.time||0)-(buyers.get(a.owner)?.time||0)||b.pct-a.pct);
  const capacity=18-pinned.length;
@@ -275,7 +273,7 @@ function plot(){
  for(let attempt=0;attempt<14;attempt++){
   placed.length=0;
   for(const x of list){
-   const r=Math.max(personal(x.owner)||holderName(x.owner)==='BIG money'?29:20,Math.sqrt(x.pct)*scale);
+   const r=Math.max(featured(x.owner)?29:20,Math.sqrt(x.pct)*scale);
    let found=false;
    for(let k=0;k<1400;k++){
     const theta=k*2.4,rad=Math.sqrt(k)*.018;
@@ -298,7 +296,7 @@ function plot(){
   const a=p.item;let el=[...layer.children].find(e=>e.dataset.owner===a.owner);
   if(!el){el=document.createElement('button');el.dataset.owner=a.owner;el.onclick=()=>{selected=a.owner;chosenBuyer=a.owner;buyerDetails();plot()};layer.append(el);}
   const label=holderName(a.owner), pct=num(a.pct,4)+'%', d=p.r*2;
-  el.className='orb'+(personal(a.owner)||label==='BIG money'?' featured':'')+(a.owner===selected?' selected':'');el.title=label+' · '+pct;el.setAttribute('aria-label',el.title);
+  el.className='orb'+(featured(a.owner)?' featured':'')+(a.owner===selected?' selected':'');el.title=label+' · '+pct;el.setAttribute('aria-label',el.title);
   el.style.cssText='width:'+d+'px;height:'+d+'px;left:'+(p.x-p.r)+'px;top:'+(p.y-p.r)+'px;font-size:'+Math.min(24,Math.max(9,d*.17))+'px;--color:'+colors[i%colors.length]+';animation-delay:-'+(i*.53)+'s';
   el.dir='ltr';
   const length=paintProfit(el,a.owner);

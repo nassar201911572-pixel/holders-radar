@@ -1,3 +1,4 @@
+import {walletAlias} from './holder-label.js';
 import {closeMarket,localTime,message} from './close-report.js';
 import {randomBytes} from 'node:crypto';
 import {deltas} from './wallet.js';
@@ -164,17 +165,19 @@ export function watcher(db,rpc,base,notify,quoteClose=closeMarket,checkpoint=asy
     });
   }
   async function deliver(u){
+    const alias=walletAlias(u.wallet);
+    const account=alias?' · '+alias:'';
     const launches=sql('SELECT l.sig,l.mint,r.ticket FROM watch_launches l JOIN watch_rooms r USING(epoch,mint) WHERE l.epoch=? AND l.sent=0').all(u.epoch);
     for(const x of launches){
       if(!sql('SELECT 1 FROM watch_users WHERE epoch=?').get(u.epoch))return;
-      await notify(u.chat,'🆕 رُصد إطلاق عملتك على Pump.fun\n'+x.mint+'\nرابط الرادار الخاص:\n'+new URL('/position',base).href+'#'+x.ticket);
+      await notify(u.chat,'🆕 رُصد إطلاق عملتك على Pump.fun'+account+'\n'+x.mint+'\nرابط الرادار الخاص:\n'+new URL('/position',base).href+'#'+x.ticket);
       sql('UPDATE watch_launches SET sent=1 WHERE epoch=? AND sig=? AND mint=?').run(u.epoch,x.sig,x.mint);
       await checkpoint();
     }
     const rows=sql("SELECT f.*,r.ticket FROM watch_fills f JOIN watch_rooms r USING(epoch,mint) WHERE epoch=? AND sent=0 AND side='buy' AND NOT EXISTS(SELECT 1 FROM watch_launches l WHERE l.epoch=f.epoch AND l.sig=f.sig AND l.mint=f.mint) ORDER BY f.rowid").all(u.epoch);
     for(const x of rows){
       if(!sql('SELECT 1 FROM watch_users WHERE epoch=?').get(u.epoch))return;
-      await notify(u.chat,'🟢 رُصد شراء على Pump.fun / PumpSwap\n'+x.mint+'\nصافي المدفوع '+Math.abs(x.cash).toPrecision(5)+' '+x.unit+'\nرابط صفقتك الخاص (احتفظ به لنفسك):\n'+new URL('/position',base).href+'#'+x.ticket);
+      await notify(u.chat,'🟢 رُصد شراء على Pump.fun / PumpSwap'+account+'\n'+x.mint+'\nصافي المدفوع '+Math.abs(x.cash).toPrecision(5)+' '+x.unit+'\nرابط صفقتك الخاص (احتفظ به لنفسك):\n'+new URL('/position',base).href+'#'+x.ticket);
       sql('UPDATE watch_fills SET sent=1 WHERE epoch=? AND sig=?').run(u.epoch,x.sig);
       await checkpoint();
     }

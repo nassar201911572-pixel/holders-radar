@@ -1,3 +1,4 @@
+import {walletAlias} from './holder-label.js';
 import {watchSignal} from './watch-signal.js';
 import {basisQueue} from './basis.js';
 import {deliverCard} from './closing-video.js';
@@ -115,7 +116,7 @@ async function position(ticket){
   const room=live.room(ticket);if(!room)return null;
   const cached=recentRooms.get(ticket);if(cached&&Date.now()-cached.at<12000)return cached.data;
   const data=(async()=>{
-    const [quote,held,profile]=await Promise.allSettled([market(room.mint),rpc('getTokenAccountsByOwner',[room.wallet,{mint:room.mint},{encoding:'jsonParsed',commitment:'confirmed'}]),positionName(ticket)]);
+    const [quote,held,profile]=await Promise.allSettled([market(room.mint),rpc('getTokenAccountsByOwner',[room.wallet,{mint:room.mint},{encoding:'jsonParsed',commitment:'confirmed'}]),walletAlias(room.wallet)||positionName(ticket)]);
     const balance=held.status==='fulfilled'?held.value.value.reduce((sum,a)=>sum+Number(a.account.data.parsed.info.tokenAmount.uiAmountString),0):null;
     let q=quote.status==='fulfilled'?quote.value:null;
     const unit=room.fills[0]?.unit;
@@ -218,9 +219,10 @@ async function poll(offset=0){
         }
         if(text==='/status'){
           const linked=live.status(chat);
+          const alias=walletAlias(linked?.wallet);
           const scanTime=linked?.lastScan?new Date(linked.lastScan).toLocaleTimeString('en-GB',{timeZone:'Asia/Jerusalem'}):'بانتظار أول فحص';
           const details='\nآخر فحص ناجح بتوقيت القدس · '+scanTime+(linked?.scanned===false?'\nتأخّر فحص المحفظة. المحاولة تتكرر تلقائيًا.':'')+(linked?.delivered===false?'\nفي تنبيه قيد إعادة الإرسال.':'');
-          await telegram('sendMessage',{chat_id:chat,text:linked?'المتابعة مفعّلة للمحفظة '+linked.wallet+details:'لا توجد محفظة مرتبطة بهذه المحادثة. أرسل /recover ثم عنوان المحفظة العام.'});
+          await telegram('sendMessage',{chat_id:chat,text:linked?'المتابعة مفعّلة للمحفظة '+(alias?alias+'\n':'')+linked.wallet+details:'لا توجد محفظة مرتبطة بهذه المحادثة. أرسل /recover ثم عنوان المحفظة العام.'});
           continue;
         }
         if(text==='/unwatch'){
