@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {closingVideo,deliverCard,reelFor} from './closing-video.js';
 import {card} from './close-report.js';
-test('musical six-second MP4 including wrap to the start of each reel',async()=>{
+test('15-second MP4 with matching full-length audio across all six backgrounds',async()=>{
  assert.equal(new Set(Array.from({length:6},(_,i)=>JSON.stringify(reelFor(i+1)))).size,6);
  assert.deepEqual(reelFor(1),reelFor(7));
  for(const sequence of [1,2,3,4,5,6]){
@@ -17,10 +17,10 @@ test('musical six-second MP4 including wrap to the start of each reel',async()=>
   rmSync(dir,{recursive:true});
   assert.equal(streams.length,2);
   assert.equal(streams[1].codec_name,'aac');
-  assert.ok(Math.abs(Number(streams[1].duration)-6)<0.05);
+  assert.ok(Math.abs(Number(streams[1].duration)-15)<0.05);
   assert.equal(reelFor(sequence).track,sequence);
   const s=streams[0];
-  assert.deepEqual([s.codec_name,s.width,s.height,Number(s.nb_frames),Number(s.duration)],['h264',1120,560,180,6]);
+  assert.deepEqual([s.codec_name,s.width,s.height,Number(s.nb_frames),Number(s.duration)],['h264',1120,560,360,15]);
  }
 });
 test('video success, fallback after bad media, no second send on network timeout',async()=>{

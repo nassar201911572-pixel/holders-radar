@@ -6,22 +6,22 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 const run=promisify(execFile);
 
+const seconds=15;
 export function reelFor(sequence=1){
- const index=(sequence-1)%6;
- return {track:index+1,group:index%2,offset:2*Math.floor(index/2)};
+ return {track:1+(sequence-1)%6};
 }
 export async function closingVideo(photo,sequence){
- const {group,offset,track}=reelFor(sequence);
+ const {track}=reelFor(sequence);
  const music=fileURLToPath(new URL('./music/'+track+'.m4a',import.meta.url));
- const reel=fileURLToPath(new URL('./reel-'+group+'.mp4',import.meta.url));
+ const reel=fileURLToPath(new URL('./reel-'+track+'.mp4',import.meta.url));
  const dir=await mkdtemp(join(tmpdir(),'close-'));
  try{
   const still=join(dir,'card.png'),out=join(dir,'result.mp4');
   await writeFile(still,photo);
-  await run('ffmpeg',['-nostdin','-loglevel','error','-stream_loop','1','-i',reel,'-i',still,'-i',music,
-    '-filter_complex','[0:v]trim=start='+offset+',setpts=PTS-STARTPTS[right];[1:v]crop=500:560:0:0,format=yuv420p,tpad=stop_mode=clone:stop_duration=7[l];[l][right]hstack=shortest=1[v]',
-    '-map','[v]','-map','2:a:0','-c:a','copy','-t','6','-r','30','-pix_fmt','yuv420p','-c:v','libx264','-threads','2','-preset','ultrafast','-crf','18','-movflags','+faststart',out],
-    {timeout:15000,killSignal:'SIGKILL'});
+  await run('ffmpeg',['-nostdin','-loglevel','error','-stream_loop','-1','-i',reel,'-framerate','24','-i',still,'-i',music,
+    '-filter_complex','[1:v]crop=500:560:0:0,format=yuv420p,tpad=stop_mode=clone:stop=-1[l];[l][0:v]hstack=shortest=1[v]',
+    '-map','[v]','-map','2:a:0','-c:a','copy','-t',String(seconds),'-r','24','-pix_fmt','yuv420p','-c:v','libx264','-threads','2','-preset','ultrafast','-crf','19','-movflags','+faststart',out],
+    {timeout:28000,killSignal:'SIGKILL'});
   return await readFile(out);
  }finally{await rm(dir,{recursive:true,force:true})}
 }
