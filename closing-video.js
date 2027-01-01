@@ -1,4 +1,4 @@
-import {sceneNumber} from './closing-scenes.js';
+import {sceneNumber,trackNumber} from './closing-scenes.js';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {mkdtemp,writeFile,readFile,rm} from 'node:fs/promises';
@@ -9,12 +9,12 @@ const run=promisify(execFile);
 
 const seconds=15;
 export function reelFor(sequence=1){
- return {track:sceneNumber(sequence)};
+ return {scene:sceneNumber(sequence),track:trackNumber(sequence)};
 }
 export async function closingVideo(photo,sequence){
- const {track}=reelFor(sequence);
+ const {track,scene}=reelFor(sequence);
  const music=fileURLToPath(new URL('./music/'+track+'.m4a',import.meta.url));
- const reel=fileURLToPath(new URL('./reel-'+track+'.mp4',import.meta.url));
+ const reel=fileURLToPath(new URL('./reel-'+scene+'.mp4',import.meta.url));
  const dir=await mkdtemp(join(tmpdir(),'close-'));
  try{
   const still=join(dir,'card.png'),out=join(dir,'result.mp4');

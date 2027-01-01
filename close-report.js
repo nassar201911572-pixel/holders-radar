@@ -47,8 +47,12 @@ export async function card(x){
  const symbol=String(x.symbol||x.mint?.slice(0,6)||'Token').replace(/[^\p{L}\p{N}._-]/gu,'').slice(0,16);
  const owner=x.wallet?holderLabel(x.wallet):'Trader';
  const secs=Math.max(0,x.ended-(x.started||x.ended));
- const args=['-size','1120x560','xc:#08090e','(',artwork(x),'-resize','620x620^','-gravity','center','-extent','620x560',')','-gravity','NorthWest','-geometry','+500+0','-composite',
- '(','-size','560x220','gradient:#08090e-none','-rotate','-90',')','-geometry','+500+0','-composite','-gravity','NorthWest'];
+ const scene=sceneNumber(x.sequence||x.rowid||1);
+ // Keep the selection badges from the numbered sheet behind the text panel.
+ const offset=scene>=10?76:0;
+ const args=['-size','1120x560','xc:#08090e','(',artwork(x),'-resize','620x620^','-gravity',scene===12?'North':'center','-extent','620x560',')','-gravity','NorthWest','-geometry','+500+0','-composite',
+ '(','-size','560x'+(220-offset),'gradient:#08090e-none','-rotate','-90',')','-geometry','+'+(500+offset)+'+0','-composite','-gravity','NorthWest'];
+ if(offset)args.push('-fill','#08090e','-draw','rectangle 500,0 575,559');
  function line(t,y,size,color,bold=false){
    const font=fonts?fonts+'/DejaVuSans'+(bold?'-Bold':'')+'.ttf':(bold?'DejaVu-Sans-Bold':'DejaVu-Sans');
    args.push('-fill',color,'-font',font,'-pointsize',String(size),'-annotate','+46+'+y,t);
