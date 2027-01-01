@@ -40,7 +40,10 @@ async function checkpoint(){if(durable)await durable.save();}
 const live=watcher(db,rpc,base,async(chat,text,closed)=>{
   await checkpoint();
   if(closed){
-    const markup={inline_keyboard:[[{text:'Pump.fun',url:'https://pump.fun/coin/'+closed.mint}]]};
+    const link=closed.venue==='Jupiter'
+      ?{text:'تفاصيل الإغلاق',url:'https://explorer.solana.com/tx/'+closed.sig}
+      :{text:'Pump.fun',url:'https://pump.fun/coin/'+closed.mint};
+    const markup={inline_keyboard:[[link]]};
     let photo;
     try{
       photo=await card(closed);
@@ -214,7 +217,7 @@ async function poll(offset=0){
         const text=(message.text||'').trim();
         const chat=String(message.chat.id);
         if(text==='/start watch'||text==='/watch'||text==='/start'){
-          await telegram('sendMessage',{chat_id:chat,text:'لمتابعة صفقاتك أرسل /watch ثم مسافة وعنوان محفظتك العام في Pump.fun. للأوامر التجريبية /demo. لإيقاف المتابعة وإبطال الروابط /unwatch. لا ترسل مفتاحًا أو عبارة استرداد.'});
+          await telegram('sendMessage',{chat_id:chat,text:'لمتابعة صفقاتك أرسل /watch ثم مسافة وعنوان محفظتك العام على سولانا. للأوامر التجريبية /demo. لإيقاف المتابعة وإبطال الروابط /unwatch. لا ترسل مفتاحًا أو عبارة استرداد.'});
           continue;
         }
         if(text==='/status'){
@@ -242,7 +245,7 @@ async function poll(offset=0){
           const wallet=text.slice(7).trim();
           if(!address(wallet)){await telegram('sendMessage',{chat_id:chat,text:'أرسل عنوان سولانا العام فقط مع /watch.'});continue;}
           try{await live.link(chat,wallet);walletSignal.sync();await checkpoint();}catch{await telegram('sendMessage',{chat_id:chat,text:'تعذّر تفعيل المتابعة من مصدر سولانا الآن. أعد أمر الربط لاحقًا.'});continue;}
-          await telegram('sendMessage',{chat_id:chat,text:'المتابعة مفعّلة. عند رصد شراء جديد من هذه المحفظة على Pump.fun أو PumpSwap سأرسل رابط صفقتك.'});continue;
+          await telegram('sendMessage',{chat_id:chat,text:'المتابعة مفعّلة. عند رصد شراء جديد عبر Pump.fun أو PumpSwap أو مسارات Jupiter المدعومة مقابل SOL أو USDC سأرسل رابط صفقتك.'});continue;
         }
       }
       if(await handleDemo(u,call)!==false)continue;

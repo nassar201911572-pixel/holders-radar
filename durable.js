@@ -14,7 +14,11 @@ export function restore(db,state){
       const cols=['rowid',...db.prepare('PRAGMA table_info('+table+')').all().map(c=>c.name)];
       db.exec('DELETE FROM '+table);
       const insert=db.prepare('INSERT INTO '+table+'('+cols.join(',')+') VALUES('+cols.map(()=>'?').join(',')+')');
-      for(const row of state[table])insert.run(...cols.map(k=>row[k]));
+      for(const row of state[table]){
+        // Pre-Jupiter checkpoints have no venue. SQLite cannot bind undefined.
+        if(table==='watch_cash'&&!Object.hasOwn(row,'venue'))insert.run(...cols.map(k=>k==='venue'?null:row[k]));
+        else insert.run(...cols.map(k=>row[k]));
+      }
     }
     db.exec('COMMIT');
   }catch(error){db.exec('ROLLBACK');throw error;}

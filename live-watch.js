@@ -11,23 +11,62 @@ export function address(s){
   for(const c of s)n=n*58n+BigInt('123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'.indexOf(c));
   return s.match(/^1*/)[0].length+(n?Math.ceil(n.toString(16).length/2):0)===32;
 }
-// Require an actual Pump buy/sell instruction in its own log frame and the watched signer.
+const JUPITER='JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4';
+// Jupiter v6 account indices: authority, source and destination accounts, then both mints.
+const layouts=new Map();
+for(const [names,fields] of [
+  [['RouteV2','ExactOutRouteV2','RouteWithAttestation'],[0,1,2,3,4]],
+  [['SharedAccountsRouteV2','SharedAccountsExactOutRouteV2','SharedAccountsRouteWithAttestation'],[1,2,5,6,7]],
+  [['SharedAccountsRoute','SharedAccountsExactOutRoute','SharedAccountsRouteWithTokenLedger'],[2,3,6,7,8]],
+  [['ExactOutRoute'],[1,2,3,5,6]],
+  [['Route','RouteWithTokenLedger'],[1,2,3,null,5]]
+])for(const name of names)layouts.set(name,fields);
+
+function jupiterSide(tx,wallet,name,mint,qty,unit){
+  const message=tx.transaction.message;
+  const routes=(message.instructions||[]).filter(i=>i.programId===JUPITER);
+  if(routes.length!==1||!Array.isArray(routes[0].accounts))return null;
+  const accounts=routes[0].accounts;
+  const [authority,source,target,from,to]=layouts.get(name);
+  if(accounts[authority]!==wallet)return null;
+  const buy=qty>0, quote=unit==='SOL'?SOL:USDC;
+  const owned=(list,acct,token)=>list?.some(b=>b.mint===token&&b.owner===wallet&&
+    message.accountKeys[b.accountIndex]?.pubkey===acct);
+  if(!owned(buy?tx.meta.postTokenBalances:tx.meta.preTokenBalances,
+           accounts[buy?target:source],mint))return null;
+  if(accounts[to] !== (buy?mint:quote))return null;
+  // Older Route instructions omit the input mint. Do not guess it from fees.
+  if(from===null){
+    if(!owned(tx.meta.preTokenBalances,accounts[source],buy?quote:mint))return null;
+  }else if(accounts[from] !== (buy?quote:mint))return null;
+  return buy?'buy':'sell';
+}
+
+// Only trust instructions logged in their own program frame.
 export function fill(tx,wallet){
   if(!tx?.meta||tx.meta.err||!tx.transaction.message.accountKeys.some(k=>k.pubkey===wallet&&k.signer))return null;
-  const stack=[],sides=new Set();
+  const stack=[],sides=new Set(),routes=[];
   for(const line of tx.meta.logMessages||[]){
     const enter=line.match(/^Program (\w+) invoke \[(\d+)\]/);
     if(enter){stack.length=Number(enter[2])-1;stack.push(enter[1]);continue;}
     if(/^Program \w+ (success|failed)/.test(line)){stack.pop();continue;}
+    if(stack.length===1&&stack[0]===JUPITER){
+      const name=line.match(/^Program log: Instruction: (\w+)$/)?.[1];
+      if(layouts.has(name))routes.push(name);
+    }
     const ix=line.match(/^Program log: Instruction: (Buy(?:V2|Exact\w+)?|Sell(?:V2)?)$/);
     if(ix&&programs.has(stack.at(-1)))sides.add(ix[1].startsWith('Sell')?'sell':'buy');
   }
-  if(sides.size!==1)return null;
+  if(sides.size>1||routes.length>1||(!sides.size&&!routes.length))return null;
   const d=deltas(tx,wallet), tokens=Object.entries(d.tokens).filter(([,v])=>v!==0);
   if(tokens.length!==1)return null;
-  const [mint,qty]=tokens[0],side=[...sides][0],cash=d.usdc||d.sol;
+  const [mint,qty]=tokens[0],cash=d.usdc||d.sol,unit=d.usdc?'USDC':'SOL';
+  const routed=routes.length&&jupiterSide(tx,wallet,routes[0],mint,qty,unit);
+  // Preserve an independently verified Pump fill on older routed transactions.
+  const side=routed||[...sides][0];
+  if(!side||(sides.size&&!sides.has(side)))return null;
   if(!address(mint)||!Number.isFinite(cash)||!Number.isFinite(qty)||!(side==='buy'?qty>0&&cash<0:qty<0&&cash>0))return null;
-  return {mint,qty,cash,unit:d.usdc?'USDC':'SOL',side,time:tx.blockTime};
+  return {mint,qty,cash,unit,side,time:tx.blockTime,venue:routed?'Jupiter':'Pump.fun / PumpSwap'};
 }
 // Pump public IDL: the mint is account 0; the launching user is 7 or 5.
 function launchedMint(tx,wallet){
@@ -70,11 +109,13 @@ export function rpcClient(key,request=json){
 export function watcher(db,rpc,base,notify,quoteClose=closeMarket,checkpoint=async()=>{}){
   db.exec(`CREATE TABLE IF NOT EXISTS watch_users(chat TEXT PRIMARY KEY,wallet TEXT NOT NULL,cursor TEXT,epoch TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS watch_launches(epoch TEXT,sig TEXT,mint TEXT,sent INTEGER DEFAULT 0,PRIMARY KEY(epoch,sig,mint));
-  CREATE TABLE IF NOT EXISTS watch_cash(epoch TEXT,sig TEXT,sol REAL,usdc REAL,PRIMARY KEY(epoch,sig));
+  CREATE TABLE IF NOT EXISTS watch_cash(epoch TEXT,sig TEXT,sol REAL,usdc REAL,venue TEXT,PRIMARY KEY(epoch,sig));
   CREATE TABLE IF NOT EXISTS watch_closes(epoch TEXT,sig TEXT,mint TEXT,started INTEGER,ended INTEGER,sol REAL,usdc REAL,usd REAL,symbol TEXT,day TEXT,sent INTEGER DEFAULT 0,PRIMARY KEY(epoch,sig));
   CREATE TABLE IF NOT EXISTS watch_rooms(ticket TEXT PRIMARY KEY,epoch TEXT NOT NULL,mint TEXT NOT NULL,UNIQUE(epoch,mint));
   CREATE TABLE IF NOT EXISTS watch_fills(epoch TEXT,sig TEXT,mint TEXT,qty REAL,cash REAL,unit TEXT,side TEXT,time INTEGER,sent INTEGER DEFAULT 0,PRIMARY KEY(epoch,sig));`);
   const sql=s=>db.prepare(s);
+  if(!sql('PRAGMA table_info(watch_cash)').all().some(c=>c.name==='venue'))
+    db.exec('ALTER TABLE watch_cash ADD COLUMN venue TEXT');
   const progress=new Map(),locks=new Map();
   function clear(chat){
     const old=sql('SELECT epoch FROM watch_users WHERE chat=?').get(chat);
@@ -133,7 +174,7 @@ export function watcher(db,rpc,base,notify,quoteClose=closeMarket,checkpoint=asy
         if(close)sql('INSERT OR IGNORE INTO watch_closes(epoch,sig,mint,started,ended,sol,usdc,usd,symbol,day) VALUES(?,?,?,?,?,?,?,?,?,?)').run(...close);
         if(x){
           const cash=deltas(tx,u.wallet);
-          sql('INSERT OR IGNORE INTO watch_cash VALUES(?,?,?,?)').run(u.epoch,item.signature,cash.sol,cash.usdc);
+          sql('INSERT OR IGNORE INTO watch_cash(epoch,sig,sol,usdc,venue) VALUES(?,?,?,?,?)').run(u.epoch,item.signature,cash.sol,cash.usdc,x.venue);
           if(x.side==='buy')sql('INSERT OR IGNORE INTO watch_rooms VALUES(?,?,?)').run(randomBytes(32).toString('hex'),u.epoch,x.mint);
           sql('INSERT OR IGNORE INTO watch_fills(epoch,sig,mint,qty,cash,unit,side,time) VALUES(?,?,?,?,?,?,?,?)').run(u.epoch,item.signature,x.mint,x.qty,x.cash,x.unit,x.side,x.time);
         }
@@ -174,14 +215,14 @@ export function watcher(db,rpc,base,notify,quoteClose=closeMarket,checkpoint=asy
       sql('UPDATE watch_launches SET sent=1 WHERE epoch=? AND sig=? AND mint=?').run(u.epoch,x.sig,x.mint);
       await checkpoint();
     }
-    const rows=sql("SELECT f.*,r.ticket FROM watch_fills f JOIN watch_rooms r USING(epoch,mint) WHERE epoch=? AND sent=0 AND side='buy' AND NOT EXISTS(SELECT 1 FROM watch_launches l WHERE l.epoch=f.epoch AND l.sig=f.sig AND l.mint=f.mint) ORDER BY f.rowid").all(u.epoch);
+    const rows=sql("SELECT f.*,r.ticket,c.venue FROM watch_fills f JOIN watch_rooms r USING(epoch,mint) LEFT JOIN watch_cash c USING(epoch,sig) WHERE f.epoch=? AND f.sent=0 AND f.side='buy' AND NOT EXISTS(SELECT 1 FROM watch_launches l WHERE l.epoch=f.epoch AND l.sig=f.sig AND l.mint=f.mint) ORDER BY f.rowid").all(u.epoch);
     for(const x of rows){
       if(!sql('SELECT 1 FROM watch_users WHERE epoch=?').get(u.epoch))return;
-      await notify(u.chat,'🟢 رُصد شراء على Pump.fun / PumpSwap'+account+'\n'+x.mint+'\nصافي المدفوع '+Math.abs(x.cash).toPrecision(5)+' '+x.unit+'\nرابط صفقتك الخاص (احتفظ به لنفسك):\n'+new URL('/position',base).href+'#'+x.ticket);
+      await notify(u.chat,'🟢 رُصد شراء عبر '+(x.venue||'Pump.fun / PumpSwap')+account+'\n'+x.mint+'\nصافي المدفوع '+Math.abs(x.cash).toPrecision(5)+' '+x.unit+'\nرابط صفقتك الخاص (احتفظ به لنفسك):\n'+new URL('/position',base).href+'#'+x.ticket);
       sql('UPDATE watch_fills SET sent=1 WHERE epoch=? AND sig=?').run(u.epoch,x.sig);
       await checkpoint();
     }
-    for(const x of sql('SELECT rowid,* FROM watch_closes WHERE epoch=? AND sent=0 ORDER BY rowid').all(u.epoch)){
+    for(const x of sql('SELECT a.rowid,a.*,c.venue FROM watch_closes a LEFT JOIN watch_cash c USING(epoch,sig) WHERE a.epoch=? AND a.sent=0 ORDER BY a.rowid').all(u.epoch)){
       const day=sql('SELECT COUNT(*) AS n,COUNT(usd) AS priced,SUM(usd) AS total FROM watch_closes WHERE epoch=? AND day=? AND rowid<=?').get(u.epoch,x.day,x.rowid);
       if(!sql('SELECT 1 FROM watch_users WHERE epoch=?').get(u.epoch))return;
       await notify(u.chat,message(u,x,day.priced===day.n?day.total:null,day.n),{...x,wallet:u.wallet,sequence:sql('SELECT COUNT(*) AS n FROM watch_closes WHERE epoch=? AND rowid<=?').get(u.epoch,x.rowid).n});
