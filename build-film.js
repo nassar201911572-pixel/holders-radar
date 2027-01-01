@@ -1,14 +1,19 @@
+import {rotation} from './closing-scenes.js';
 import {execFileSync} from 'node:child_process';
 import {once} from 'node:events';
 import {card} from './close-report.js';
 const W=1120,H=560,TAU=2*Math.PI;
 const track=Number(process.argv[2]);
-if(!Number.isInteger(track)||track<1||track>6)throw Error('Invalid track');
+if(!rotation.includes(track))throw Error('Invalid track');
 // Render one looping light pass on the matching artwork. No wallet or trade data.
-const input=await card({sequence:track,started:1,ended:2,symbol:'',sol:0,usdc:0,usd:null});
+const input=await card({sequence:rotation.indexOf(track)+1,started:1,ended:2,symbol:'',sol:0,usdc:0,usd:null});
 const frame=execFileSync('magick',['png:-','-depth','8','rgb:-'],{input,maxBuffer:3e6});
 let gold=[[884,213],[941,310],[709,427],[1020,41]],car=[[873,330],[970,259],[1070,315],[806,106]],boat=[[881,271],[964,163],[992,369],[791,244]]
-const n=(track-1)%3;
+const highlights=[gold,car,boat,gold,car,boat,
+  [[659,319],[773,188],[902,147],[1079,270]], // jet
+  [[649,106],[759,269],[893,191],[1026,83]], // bull
+  [[695,145],[829,227],[943,149],[1047,271]]  // watch
+][track-1];
 for(let f=0;f<120;f++){
  const u=f/120;
  const buf=Buffer.from(frame);
@@ -28,7 +33,7 @@ for(let f=0;f<120;f++){
    for(let k=0;k<3;k++)buf[j+k]=Math.min(255,buf[j+k]+v*(1-k*.17))
   }
  }
- ;[gold,car,boat][n].forEach(([x,y],i)=>flare(x,y,48,160*Math.exp(-((u-.14-.17*i)**2)*170),true))
+ ;highlights.forEach(([x,y],i)=>flare(x,y,48,160*Math.exp(-((u-.14-.17*i)**2)*170),true))
  for(let i=0;i<84;i++){
   let t=(i*.618+u)%1
   flare(492+((i*193)%615)+18*Math.sin(TAU*t+i),H*(1-t),4+i%11,(45+70*Math.cos(i*2)**2)*Math.sin(t*Math.PI)**2,false)

@@ -1,3 +1,4 @@
+import {sceneNumber} from './closing-scenes.js';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {mkdtemp,writeFile,readFile,rm} from 'node:fs/promises';
@@ -8,7 +9,7 @@ const run=promisify(execFile);
 
 const seconds=15;
 export function reelFor(sequence=1){
- return {track:1+(sequence-1)%6};
+ return {track:sceneNumber(sequence)};
 }
 export async function closingVideo(photo,sequence){
  const {track}=reelFor(sequence);

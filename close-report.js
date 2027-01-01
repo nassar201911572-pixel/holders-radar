@@ -1,3 +1,4 @@
+import {sceneNumber} from './closing-scenes.js';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {holderLabel} from './holder-label.js';
@@ -35,7 +36,7 @@ import {fileURLToPath} from 'node:url';
 import {existsSync} from 'node:fs';
 
 export function artwork(x){
-  const index=Math.max(0,(x.sequence||x.rowid||1)-1)%6;
+  const index=sceneNumber(x.sequence||x.rowid||1)-1;
   return fileURLToPath(new URL('./card-art/luxe-'+index+'.jpg',import.meta.url));
 }
 const fonts=['/usr/share/fonts/dejavu','/usr/share/fonts/truetype/dejavu','/usr/share/fonts/ttf-dejavu']
